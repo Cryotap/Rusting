@@ -63,7 +63,7 @@ jobs:
             cp "$d"/* "natives/${d#downloaded/native-}/"
           done
       - run: gradle -p java/${{ matrix.dir }} build
-      - uses: actions/upload-artifact@v4
+      - uses: softprops/action-gh-release@v2
         with:
           name: jar-${{ matrix.dir }}
           path: java/${{ matrix.dir }}/build/libs/*.jar
