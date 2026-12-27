@@ -6,34 +6,63 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # Required to create/update GitHub Releases
+  contents: write
+
+env:
+  RELEASE_TAG: nightly-${{ github.ref_name }}
 
 jobs:
+  prepare:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Reset draft pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Delete existing rolling pre-release so old assets don't linger
+          gh release delete "$RELEASE_TAG" --yes || true
+          gh release create "$RELEASE_TAG" \
+            --draft \
+            --prerelease \
+            --title "Pre-release (${{ github.ref_name }})" \
+            --notes "Automated pre-release build for commit ${{ github.sha }}."
+
   rust:
+    needs: [prepare]
+    if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, target: linux-x86_64, lib: librusting_core.so, exe: rusting }
-          - { os: windows-latest, target: windows-x86_64, lib: rusting_core.dll, exe: rusting.exe }
-          - { os: macos-latest, target: macos-aarch64, lib: librusting_core.dylib, exe: rusting }
+          - { os: ubuntu-22.04, target: linux-x86_64, lib: librusting_core.so, exe: rusting, out_exe: rusting-linux-x86_64 }
+          - { os: windows-latest, target: windows-x86_64, lib: rusting_core.dll, exe: rusting.exe, out_exe: rusting-windows-x86_64.exe }
+          - { os: macos-latest, target: macos-aarch64, lib: librusting_core.dylib, exe: rusting, out_exe: rusting-macos-aarch64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked
       - run: cargo build --release --locked
-      - uses: actions/upload-artifact@v4
+      - name: Stage release files
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          mkdir -p staging
+          # Prefix native lib with target so all 4 platforms can live in the same release
+          cp "target/release/${{ matrix.lib }}" "staging/${{ matrix.target }}--${{ matrix.lib }}"
+          cp "target/release/${{ matrix.exe }}" "staging/${{ matrix.out_exe }}"
+      - name: Upload to draft release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
         with:
-          name: native-${{ matrix.target }}
-          path: target/release/${{ matrix.lib }}
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: launcher-${{ matrix.target }}
-          path: target/release/${{ matrix.exe }}
-          retention-days: 1
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: true
+          prerelease: true
+          files: staging/*
 
   android:
+    needs: [prepare]
+    if: always() && (github.event_name == 'pull_request' || needs.prepare.result == 'success')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -43,11 +72,19 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
           cargo build --release --locked -p rusting-core --target aarch64-linux-android
-      - uses: actions/upload-artifact@v4
+      - name: Stage release files
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p staging
+          cp target/aarch64-linux-android/release/librusting_core.so staging/android-aarch64--librusting_core.so
+      - name: Upload to draft release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
         with:
-          name: native-android-aarch64
-          path: target/aarch64-linux-android/release/librusting_core.so
-          retention-days: 1
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: true
+          prerelease: true
+          files: staging/*
 
   bridge:
     runs-on: ubuntu-22.04
@@ -59,6 +96,7 @@ jobs:
 
   mod:
     needs: [rust, bridge, android]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -72,60 +110,43 @@ jobs:
         with: { distribution: temurin, java-version: '${{ matrix.jdk }}' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '${{ matrix.gradle }}' }
-      - uses: actions/download-artifact@v4
-        with: { pattern: native-*, path: downloaded }
-      - uses: actions/download-artifact@v4
-        with: { name: launcher-linux-x86_64, path: bin }
-      - name: lay out natives
+      - name: Download natives and launcher from draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for d in downloaded/native-*; do
-            mkdir -p "natives/${d#downloaded/native-}"
-            cp "$d"/* "natives/${d#downloaded/native-}/"
+          mkdir -p downloaded bin
+          gh release download "$RELEASE_TAG" -D downloaded
+          for f in downloaded/*--*; do
+            base=$(basename "$f")
+            target="${base%%--*}"
+            lib="${base#*--}"
+            mkdir -p "natives/$target"
+            mv "$f" "natives/$target/$lib"
           done
+          mv downloaded/rusting-linux-x86_64 bin/rusting
+          chmod +x bin/rusting
       - run: gradle -p java/${{ matrix.dir }} build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-${{ matrix.dir }}
-          path: java/${{ matrix.dir }}/build/libs/*.jar
-          if-no-files-found: error
-          retention-days: 1
       - name: make the Android modpack for Zalith
         run: |
-          chmod +x bin/rusting
           jar=$(ls java/${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources | head -n 1)
           ./bin/rusting mrpack ${{ matrix.mc }} "$jar" RustingClient-${{ matrix.mc }}-android.mrpack
-      - uses: actions/upload-artifact@v4
+      - name: Upload JARs and modpack to draft release
+        uses: softprops/action-gh-release@v2
         with:
-          name: android-pack-${{ matrix.mc }}
-          path: RustingClient-${{ matrix.mc }}-android.mrpack
-          if-no-files-found: error
-          retention-days: 1
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: true
+          prerelease: true
+          files: |
+            java/${{ matrix.dir }}/build/libs/*.jar
+            RustingClient-${{ matrix.mc }}-android.mrpack
 
-  release:
-    needs: [rust, mod]
-    # Only publish releases on branch pushes or manual runs (not external PRs)
+  publish:
+    needs: [mod]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-      - name: organize assets for release
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p dist
-          # Rename launchers so Windows/Linux/macOS binaries don't overwrite each other
-          cp release-assets/launcher-linux-x86_64/rusting dist/rusting-linux-x86_64
-          cp release-assets/launcher-macos-aarch64/rusting dist/rusting-macos-aarch64
-          cp release-assets/launcher-windows-x86_64/rusting.exe dist/rusting-windows-x86_64.exe
-          # Copy all JARs and Android modpacks
-          cp release-assets/jar-*/*.jar dist/
-          cp release-assets/android-pack-*/*.mrpack dist/
-      - name: Publish Pre-release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: nightly-${{ github.ref_name }}
-          name: "Pre-release (${{ github.ref_name }})"
-          body: "Automated pre-release build for commit ${{ github.sha }}."
-          prerelease: true
-          make_latest: false
-          files: dist/*
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease
