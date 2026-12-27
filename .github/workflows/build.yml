@@ -20,9 +20,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Delete existing rolling pre-release so old assets don't linger
-          gh release delete "$RELEASE_TAG" --yes || true
+          gh release delete "$RELEASE_TAG" --repo "${{ github.repository }}" --yes || true
           gh release create "$RELEASE_TAG" \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
             --draft \
             --prerelease \
             --title "Pre-release (${{ github.ref_name }})" \
@@ -48,7 +49,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p staging
-          # Prefix native lib with target so all 4 platforms can live in the same release
           cp "target/release/${{ matrix.lib }}" "staging/${{ matrix.target }}--${{ matrix.lib }}"
           cp "target/release/${{ matrix.exe }}" "staging/${{ matrix.out_exe }}"
       - name: Upload to draft release
@@ -115,7 +115,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p downloaded bin
-          gh release download "$RELEASE_TAG" -D downloaded
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" -D downloaded
           for f in downloaded/*--*; do
             base=$(basename "$f")
             target="${base%%--*}"
@@ -149,4 +149,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release edit "$RELEASE_TAG" --draft=false --prerelease
+          gh release edit "$RELEASE_TAG" --repo "${{ github.repository }}" --draft=false --prerelease
