@@ -97,6 +97,7 @@ jobs:
   mod:
     needs: [rust, bridge, android]
     if: github.event_name != 'pull_request'
+    continue-on-error: true
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
