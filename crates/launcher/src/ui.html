@@ -4,57 +4,81 @@
 <title>Rusting Client</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{min-height:100vh;background:#0e0c0b;color:#eee7e1;font:14px/1.5 system-ui,sans-serif;overflow-x:hidden}
-  body::before,body::after{content:"";position:fixed;width:70vmax;height:70vmax;border-radius:50%;z-index:-1;
-    background:radial-gradient(closest-side,#c4622d55,transparent);top:-30vmax;left:-20vmax;animation:drift 24s ease-in-out infinite alternate}
-  body::after{background:radial-gradient(closest-side,#2f6f7355,transparent);top:auto;left:auto;bottom:-35vmax;right:-20vmax;animation-duration:31s}
-  @keyframes drift{to{transform:translate(12vmax,8vmax) scale(1.15)}}
+  :root{--accent:#e07a3f;--second:#2f6f73;--base:#0e0c0c;font-size:clamp(15px,min(1.25vw,2.1vh),34px)}
+  body{height:100vh;display:flex;flex-direction:column;overflow:hidden;background:var(--base);color:#f3eee9;font:1rem/1.5 system-ui,sans-serif;transition:background .4s}
+  body::before,body::after{content:"";position:fixed;width:80vmax;height:80vmax;border-radius:50%;z-index:-1;opacity:.34;
+    background:radial-gradient(closest-side,var(--accent),transparent);top:-42vmax;left:-28vmax;animation:drift 24s ease-in-out infinite alternate}
+  body::after{background:radial-gradient(closest-side,var(--second),transparent);top:auto;left:auto;bottom:-42vmax;right:-28vmax;animation-duration:31s}
+  @keyframes drift{to{transform:translate(9vmax,6vmax) scale(1.12)}}
   @media (prefers-reduced-motion:reduce){body::before,body::after{animation:none}}
-  main{max-width:520px;margin:0 auto;padding:44px 24px;text-align:center}
-  h1{font-weight:200;font-size:34px;letter-spacing:.34em;text-indent:.34em}
-  .who{color:#a89c92;margin:6px 0 34px;min-height:21px}
-  .versions{display:inline-flex;gap:4px;padding:4px;border:1px solid #ffffff14;border-radius:99px}
-  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-  button:focus-visible,input:focus-visible+i{outline:2px solid #e58a55;outline-offset:2px}
-  .versions button{padding:4px 16px;border-radius:99px;color:#a89c92}
-  .versions button[aria-pressed=true]{background:#ffffff14;color:#fff}
-  #play{display:block;margin:22px auto 12px;width:64px;height:64px;border-radius:50%;background:#c4622d;transition:transform .15s}
-  #play:hover{transform:scale(1.06)}
-  #play:disabled{opacity:.4;cursor:default;transform:none}
-  #play::after{content:"";display:block;margin-left:25px;border:11px solid transparent;border-left:17px solid #fff;width:0}
-  #message{color:#a89c92;min-height:21px}
-  #link:not([hidden]){display:block;margin-top:8px;color:#e58a55;font-size:13px}
-  .tools{margin-top:26px;display:flex;justify-content:center;gap:18px;color:#a89c92;font-size:13px}
-  #mods{margin-top:16px;text-align:left;border-top:1px solid #ffffff14}
-  label{display:flex;gap:12px;align-items:center;padding:9px 2px;border-bottom:1px solid #ffffff0d;cursor:pointer}
+  button,a{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  button:focus-visible,a:focus-visible,input:focus-visible+i{outline:2px solid var(--accent);outline-offset:3px}
+  header,footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.4rem 2rem}
+  .who{color:#ffffffb0}
+  .icon{width:2.4rem;height:2.4rem;border-radius:50%;background:#ffffff12}
+  .icon:hover{background:#ffffff26}
+  main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5rem;text-align:center;padding:1rem}
+  h1{font-weight:200;font-size:5rem;line-height:1;letter-spacing:.34em;text-indent:.34em}
+  h1+p{color:var(--accent);letter-spacing:.8em;text-indent:.8em;font-size:.9rem;margin-top:-.8rem}
+  .versions{display:flex;gap:.3rem;padding:.3rem;border:1px solid #ffffff1c;border-radius:99px;background:#00000030}
+  .versions button{padding:.45rem 1.6rem;border-radius:99px;color:#ffffff90}
+  .versions button[aria-pressed=true]{background:#ffffff1f;color:#fff}
+  #play{display:flex;align-items:center;justify-content:center;gap:1rem;min-width:18rem;padding:1.1rem 3rem;border-radius:99px;
+    background:var(--accent);color:#0c0a09;font-size:1.5rem;font-weight:600;letter-spacing:.16em;box-shadow:0 .6rem 3rem -1rem var(--accent);transition:transform .15s}
+  #play::before{content:"";border:.55rem solid transparent;border-left:.85rem solid currentColor;margin-right:-.55rem}
+  #play:hover{transform:translateY(-2px)}
+  #play:disabled{opacity:.45;cursor:default;transform:none}
+  #message{color:#ffffffa0;min-height:1.5em}
+  #link:not([hidden]){color:var(--accent);text-decoration:underline}
+  footer{color:#ffffff55;font-size:.75rem}
+  nav{display:flex;gap:.8rem}
+  nav button{padding:.5rem 1.4rem;border-radius:99px;background:#ffffff12;color:#fff;font-size:.95rem}
+  nav button:hover,nav button[aria-expanded=true]{background:#ffffff26}
+  .panel{position:fixed;left:50%;bottom:5.5rem;transform:translateX(-50%);width:min(52rem,92vw);max-height:68vh;overflow:auto;padding:1.2rem;border-radius:1.2rem;
+    background:color-mix(in srgb,var(--base) 88%,#fff);border:1px solid #ffffff1f;box-shadow:0 1rem 4rem #000a}
+  #mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr));gap:.5rem}
+  #mods[hidden],#themes[hidden]{display:none}
+  label{display:flex;gap:.8rem;align-items:center;padding:.7rem .9rem;border-radius:.8rem;background:#ffffff0a;cursor:pointer}
   label span{flex:1}
-  label small{display:block;color:#e5645a}
+  label small{display:block;color:#ff7a70;font-size:.75rem}
   input{position:absolute;opacity:0}
-  i{flex:none;width:30px;height:17px;border-radius:99px;background:#ffffff1f;position:relative}
-  i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .15s}
-  input:checked+i{background:#c4622d}
-  input:checked+i::after{left:15px}
-  footer{margin-top:30px;color:#6f655e;font-size:11px}
+  i{flex:none;width:2.2rem;height:1.25rem;border-radius:99px;background:#ffffff24;position:relative}
+  i::after{content:"";position:absolute;top:.15rem;left:.15rem;width:.95rem;height:.95rem;border-radius:50%;background:#fff;transition:left .15s}
+  input:checked+i{background:var(--accent)}
+  input:checked+i::after{left:1.1rem}
+  #themes{display:flex;flex-wrap:wrap;justify-content:center;gap:.8rem}
+  #themes button{width:7rem;padding:.6rem;border-radius:1rem;border:2px solid transparent;background:#ffffff0a}
+  #themes button[aria-pressed=true]{border-color:#fff}
+  #themes b{display:block;height:3.4rem;border-radius:.6rem;margin-bottom:.4rem}
 </style>
+<header>
+  <p class="who" id="who"></p>
+  <button class="icon" id="quit" aria-label="Close Rusting" title="Close (F11 leaves fullscreen)">✕</button>
+</header>
 <main>
   <h1>RUSTING</h1>
-  <p class="who" id="who"></p>
+  <p>CLIENT</p>
   <div class="versions" id="versions"></div>
-  <button id="play" aria-label="Play"></button>
+  <button id="play">PLAY</button>
   <p id="message" role="status"></p>
   <a id="link" target="_blank" rel="noreferrer" hidden>Browser didn't open? Sign in here</a>
-  <div class="tools">
-    <button id="show" aria-expanded="false">⚙ Mods</button>
-    <button id="account"></button>
-  </div>
-  <div id="mods" hidden></div>
-  <footer>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</footer>
 </main>
+<div class="panel" id="mods" hidden></div>
+<div class="panel" id="themes" hidden></div>
+<footer>
+  <nav>
+    <button data-panel="mods" aria-expanded="false">Mods</button>
+    <button data-panel="themes" aria-expanded="false">Themes</button>
+    <button id="account"></button>
+  </nav>
+  <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+</footer>
 <script>
   const key = "__KEY__";
   history.replaceState(null, "", "/");
   const $ = id => document.getElementById(id);
-  let version = "26.4", last = null, drawn = "";
+  const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+  let version = "1.21.1", last = null, drawn = "", painted = "";
 
   async function call(method, path, extra = "") {
     try {
@@ -73,38 +97,61 @@
     $("account").textContent = s.signedIn ? "Sign out" : "Sign in";
     $("link").hidden = !s.link.startsWith("https://login.microsoftonline.com/");
     if (!$("link").hidden) $("link").href = s.link;
+    paint(s);
     const signature = JSON.stringify(s.mods);
     if (signature === drawn) return;
     drawn = signature;
     $("mods").replaceChildren(...s.mods.map(mod => {
-      const row = document.createElement("label"), name = document.createElement("span");
-      const box = document.createElement("input"), knob = document.createElement("i");
-      name.textContent = mod.name;
-      if (mod.warning) name.append(Object.assign(document.createElement("small"), { textContent: mod.warning }));
-      box.type = "checkbox";
-      box.checked = mod.on;
+      const row = make("label"), name = make("span", { textContent: mod.name });
+      const box = make("input", { type: "checkbox", checked: mod.on }), knob = make("i");
+      if (mod.warning) name.append(make("small", { textContent: mod.warning }));
       box.onchange = () => call("POST", "mod", `&slug=${mod.slug}&on=${box.checked ? 1 : 0}`);
       row.append(name, box, knob);
       return row;
     }));
   }
 
+  function paint(s) {
+    if (s.theme === painted) return;
+    painted = s.theme;
+    const now = s.themes.find(t => t.id === s.theme);
+    for (const part of ["accent", "second", "base"]) document.documentElement.style.setProperty(`--${part}`, now[part]);
+    $("themes").replaceChildren(...s.themes.map(t => {
+      const button = make("button"), swatch = make("b");
+      button.setAttribute("aria-pressed", t.id === s.theme);
+      swatch.style.background = `linear-gradient(135deg,${t.accent},${t.base} 55%,${t.second})`;
+      button.append(swatch, t.name);
+      button.onclick = () => call("POST", "theme", `&id=${t.id}`);
+      return button;
+    }));
+  }
+
   for (const v of ["1.21.1", "26.4"]) {
-    const b = document.createElement("button");
-    b.textContent = v;
+    const b = make("button", { textContent: v });
     b.setAttribute("aria-pressed", v === version);
     b.onclick = () => {
       version = v;
+      drawn = "";
       for (const other of $("versions").children) other.setAttribute("aria-pressed", other === b);
       call("GET", "state");
     };
     $("versions").append(b);
   }
+  for (const tab of document.querySelectorAll("[data-panel]")) {
+    tab.onclick = () => {
+      const open = $(tab.dataset.panel).hidden;
+      for (const other of document.querySelectorAll("[data-panel]")) {
+        const shown = other === tab && open;
+        $(other.dataset.panel).hidden = !shown;
+        other.setAttribute("aria-expanded", shown);
+      }
+    };
+  }
   $("play").onclick = () => call("POST", "play");
   $("account").onclick = () => call("POST", last?.signedIn ? "signout" : "signin");
-  $("show").onclick = () => {
-    $("mods").hidden = !$("mods").hidden;
-    $("show").setAttribute("aria-expanded", !$("mods").hidden);
+  $("quit").onclick = async () => {
+    await call("POST", "quit");
+    window.close();
   };
   call("GET", "state");
   setInterval(() => call("GET", "state"), 1000);

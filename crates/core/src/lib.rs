@@ -16,5 +16,6 @@ pub mod plugin;
 pub mod replay;
 pub mod shield;
 pub mod state;
+pub mod theme;
 pub mod thirdparty;
 pub mod wire;

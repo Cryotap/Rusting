@@ -1,5 +1,6 @@
 //! Title, sign-in and settings screens, laid out in GUI pixels.
 
+use crate::theme::{self, accent};
 use crate::cosmetics;
 use crate::jni::SIGNED_IN;
 use crate::modules::{self, Tab};
@@ -10,7 +11,6 @@ use crate::wire::Writer;
 const INK: u32 = 0xfff4_efea;
 const MUTED: u32 = 0xff9c_9089;
 const FAINT: u32 = 0xff62_5853;
-const RUST: u32 = 0xffe0_7a3f;
 const WARN: u32 = 0xffff_6464;
 const GLASS: u32 = 0x14ff_ffff;
 const GLASS_HOT: u32 = 0x2aff_ffff;
@@ -55,6 +55,7 @@ enum Hit {
     Module(usize),
     Extern(usize),
     Buy(usize),
+    Theme(usize),
 }
 
 struct Button {
@@ -154,7 +155,7 @@ impl Menu {
         let hot = self.area(s.mouse, x, y, 112, 18, hit);
         pill(out, x, y, 112, 18, if hot { GLASS_HOT } else { GLASS });
         if hot {
-            out.rect(x + 46, y + 16, 20, 1, RUST);
+            out.rect(x + 46, y + 16, 20, 1, accent());
         }
         out.text(s.w / 2, y + 5, if hot { INK } else { 0xffd2_c9c2 }, true, label);
     }
@@ -167,7 +168,7 @@ impl Menu {
             let x = left + i as i32 * step;
             let hot = self.area(s.mouse, x, y, 18, 18, *hit);
             pill(out, x, y, 18, 18, if hot { GLASS_HOT } else { GLASS });
-            icon(out, shape, x + 5, y + 5, if hot { RUST } else { MUTED });
+            icon(out, shape, x + 5, y + 5, if hot { accent() } else { MUTED });
             if hot {
                 out.text(x + 9, y + 23, MUTED, true, label);
             }
@@ -186,6 +187,15 @@ impl Menu {
             (&GEAR, "Options", Hit::Action(OPEN_OPTIONS)),
             (&POWER, "Quit", Hit::Action(QUIT)),
         ]);
+        let left = s.w - 8 - theme::ALL.len() as i32 * 12;
+        for (i, t) in theme::ALL.iter().enumerate() {
+            let x = left + i as i32 * 12;
+            let hot = self.area(s.mouse, x, 18, 10, 10, Hit::Theme(i));
+            if hot || theme::current().id == t.id {
+                pill(out, x - 1, 17, 12, 12, INK);
+            }
+            pill(out, x, 18, 10, 10, 0xff00_0000 | t.accent);
+        }
         out.text(s.w / 2, s.h - 20, FAINT, true, "Not an official Minecraft product.");
         out.text(s.w / 2, s.h - 10, FAINT, true, "Not approved by or associated with Mojang or Microsoft.");
     }
@@ -212,7 +222,7 @@ impl Menu {
 
         let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
-        icon(out, &BACK, 13, 13, if hot { RUST } else { MUTED });
+        icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
 
         let tabs = [("HUD", Section::Own(Tab::Hud)), ("Assist", Section::Own(Tab::Assist)), ("Info", Section::Own(Tab::Info)), ("Tweaks", Section::Own(Tab::Tweaks)), ("Safety", Section::Own(Tab::Safety)),
                     ("Cosmetics", Section::Own(Tab::Cosmetics)), ("Replay", Section::Own(Tab::Replay)),
@@ -227,7 +237,7 @@ impl Menu {
             let active = self.section == section;
             out.text(x + width / 2, 13, if hot || active { INK } else { MUTED }, true, label);
             if active {
-                out.rect(x + 3, 24, width - 6, 1, RUST);
+                out.rect(x + 3, 24, width - 6, 1, accent());
             }
             x += width;
         }
@@ -248,6 +258,14 @@ impl Menu {
         };
         if self.section == Section::Own(Tab::Tweaks) && self.shaders < 2 {
             rows.insert(0, (Hit::Action(TOGGLE_SHADERS), "Shaders", self.shaders == 1, &[]));
+        }
+
+        let theme_label;
+        if self.section == Section::Own(Tab::Cosmetics) {
+            let now = theme::current();
+            theme_label = format!("Theme: {}", now.name);
+            let next = (theme::index_of(now.id) + 1) % theme::ALL.len();
+            rows.insert(0, (Hit::Theme(next), &theme_label, true, &[]));
         }
 
         let mut y = [36, 36];
@@ -276,7 +294,7 @@ impl Menu {
                     pill(out, x, y[col], column, height, GLASS);
                 }
                 out.text(x + 5, y[col] + 4, MUTED, false, name);
-                let color = if price.is_some() { RUST } else { FAINT };
+                let color = if price.is_some() { accent() } else { FAINT };
                 out.text(x + column - 5 - label.chars().count() as i32 * 6, y[col] + 4, color, false, &label);
                 y[col] += height + 1;
                 continue;
@@ -286,7 +304,7 @@ impl Menu {
             }
             out.text(x + 5, y[col] + 4, if on { INK } else { MUTED }, false, name);
             let sx = x + column - 21;
-            pill(out, sx, y[col] + 3, 16, 8, if on { RUST } else { 0xff3d_3531 });
+            pill(out, sx, y[col] + 3, 16, 8, if on { accent() } else { 0xff3d_3531 });
             out.rect(sx + if on { 9 } else { 2 }, y[col] + 5, 5, 4, INK);
             for (i, line) in warning.iter().enumerate() {
                 out.text(x + 5, y[col] + 14 + i as i32 * 9, WARN, false, line);
@@ -359,6 +377,11 @@ impl Menu {
                 *v = !*v;
                 (None, true)
             }
+            Some(Hit::Theme(i)) => {
+                cfg.theme = i;
+                theme::select(i);
+                (None, true)
+            }
             None => (None, false),
         }
     }
@@ -367,10 +390,11 @@ impl Menu {
 /// Dark gradient, a warm glow along the floor and a few slow embers. A pure
 /// function of the clock, so there is no particle state to keep.
 fn background(w: i32, h: i32, ms: u64, out: &mut Writer) {
-    out.gradient(0, 0, w, h, 0xff0e_0c0c, 0xff17_110f);
+    let look = theme::current();
+    out.gradient(0, 0, w, h, 0xff00_0000 | look.base, 0xff00_0000 | (look.base + 0x09_0503));
     let t = ms as f64 / 1000.0;
     let breathe = ((t * 0.5).sin() * 8.0) as i32;
-    out.gradient(0, h / 2 - breathe, w, h / 2 + breathe, 0x00e0_7a3f, 0x38e0_7a3f);
+    out.gradient(0, h / 2 - breathe, w, h / 2 + breathe, look.accent, 0x3800_0000 | look.accent);
 
     for i in 0..34u64 {
         let seed = (i + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -378,7 +402,7 @@ fn background(w: i32, h: i32, ms: u64, out: &mut Writer) {
         let x = (seed >> 20 & 0xfff) as f64 / 4095.0 * w as f64 + (t * 0.4 + i as f64).sin() * 5.0;
         let y = h as f64 - ((seed >> 40 & 0xfff) as f64 / 4095.0 * h as f64 + t * speed) % h as f64;
         let alpha = (110.0 * (y / h as f64)) as u32;
-        out.rect(x as i32, y as i32, 1, 1, alpha << 24 | 0xff_a366);
+        out.rect(x as i32, y as i32, 1, 1, alpha << 24 | look.accent);
     }
 }
 
@@ -405,7 +429,7 @@ fn wordmark(cx: i32, y: i32, out: &mut Writer) {
         }
         x += 7 * PX;
     }
-    out.rect(cx - 36, y + 29, 8, 1, RUST);
-    out.text(cx, y + 26, RUST, true, "CLIENT");
-    out.rect(cx + 28, y + 29, 8, 1, RUST);
+    out.rect(cx - 36, y + 29, 8, 1, accent());
+    out.text(cx, y + 26, accent(), true, "CLIENT");
+    out.rect(cx + 28, y + 29, 8, 1, accent());
 }

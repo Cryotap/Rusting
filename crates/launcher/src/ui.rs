@@ -5,7 +5,7 @@
 use crate::{auth, game, mods, net, profile};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
-use rusting_core::thirdparty;
+use rusting_core::{theme, thirdparty};
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -137,8 +137,23 @@ fn state(app: &App, mc: &str) -> Json {
             ])
         })
         .collect();
+    let themes = theme::ALL
+        .iter()
+        .map(|t| {
+            object(vec![
+                ("id", text(t.id)),
+                ("name", text(t.name)),
+                ("accent", text(&format!("#{:06x}", t.accent))),
+                ("second", text(&format!("#{:06x}", t.second))),
+                ("base", text(&format!("#{:06x}", t.base))),
+            ])
+        })
+        .collect();
+    let chosen = theme::ALL[cfg.as_ref().map_or(0, |c| c.theme)].id;
     let s = app.status();
     object(vec![
+        ("theme", text(chosen)),
+        ("themes", Json::Arr(themes)),
         ("message", text(&s.message)),
         ("link", text(&s.link)),
         ("player", text(&s.player)),
@@ -205,7 +220,7 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         return (403, JSON, "{}".into());
     }
     *app.seen.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-    let mc = r.query.get("v").and_then(|v| BUILDS.iter().find(|b| *b == v)).copied().unwrap_or(BUILDS[1]);
+    let mc = r.query.get("v").and_then(|v| BUILDS.iter().find(|b| *b == v)).copied().unwrap_or(BUILDS[0]);
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/api/state") => {}
         ("POST", "/api/play") => app.job(move |a| play(a, mc)),
@@ -217,6 +232,28 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         ("POST", "/api/signout") => {
             auth::sign_out();
             app.status().player.clear();
+        }
+        ("POST", "/api/theme") => {
+            if let (Some(id), Ok(home)) = (r.query.get("id"), profile::home()) {
+                // one choice for the launcher and every installed version of the client
+                for build in BUILDS {
+                    let dir = home.join(".rusting").join(build);
+                    let _ = std::fs::create_dir_all(&dir);
+                    let mut cfg = Config::load(&dir);
+                    cfg.theme = theme::index_of(id);
+                    if let Err(e) = cfg.save() {
+                        app.status().message = e.to_string();
+                    }
+                }
+            }
+        }
+        ("POST", "/api/quit") => {
+            if !app.status().playing {
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_millis(300));
+                    std::process::exit(0);
+                });
+            }
         }
         ("POST", "/api/mod") => {
             let slug = r.query.get("slug");
@@ -269,7 +306,12 @@ fn open_window(url: &str) {
         &["google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]
     };
     let app = format!("--app={url}");
-    if candidates.iter().any(|c| net::quiet(c).args([&app, "--window-size=900,640"]).spawn().is_ok()) {
+    // its own browser profile, so the window flags apply even if the browser is open already
+    let profile = profile::home()
+        .map(|h| format!("--user-data-dir={}", h.join(".rusting").join("window").display()))
+        .unwrap_or_default();
+    let flags = [app.as_str(), profile.as_str(), "--start-fullscreen", "--start-maximized", "--no-first-run", "--no-default-browser-check"];
+    if candidates.iter().any(|c| net::quiet(c).args(flags.iter().filter(|f| !f.is_empty())).spawn().is_ok()) {
         return;
     }
     open_browser(url);

@@ -1,12 +1,12 @@
 //! HUD mods that need to remember something between frames, plus Ready Check.
 
+use crate::theme::accent;
 use crate::chronicle::Chronicle;
 use crate::hud::Frame;
 use crate::modules as m;
 use crate::wire::Writer;
 
 const INK: u32 = 0xffee_e6de;
-const RUST: u32 = 0xffd9_6b32;
 const GOOD: u32 = 0xff7f_d68a;
 const BAD: u32 = 0xffff_6464;
 const PANEL: u32 = 0xc016_1210;
@@ -210,7 +210,7 @@ impl Extras {
         if on[m::CROSSHAIR] {
             let (x, y) = (w / 2, h / 2);
             for (dx, dy, rw, rh) in [(-6, 0, 4, 1), (3, 0, 4, 1), (0, -6, 1, 4), (0, 3, 1, 4)] {
-                out.rect(x + dx, y + dy, rw, rh, RUST);
+                out.rect(x + dx, y + dy, rw, rh, accent());
             }
         }
         if on[m::VITALS] && v.health > 0.0 {
@@ -239,7 +239,7 @@ impl Extras {
                 let (bw, bh) = (150, 20 + rows.len() as i32 * 11);
                 let (x, y) = (w / 2 - bw / 2, 32);
                 out.rect(x, y, bw, bh, PANEL);
-                out.rect(x, y, bw, 1, RUST);
+                out.rect(x, y, bw, 1, accent());
                 out.text(w / 2, y + 5, INK, true, &format!("Ready check: {}", dimension_name(dimension)));
                 for (i, (ok, label)) in rows.iter().enumerate() {
                     let line = format!("{} {label}", if *ok { "+" } else { "x" });

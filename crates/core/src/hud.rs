@@ -1,3 +1,4 @@
+use crate::theme::accent;
 use crate::extras::Extras;
 use crate::info::Info;
 use crate::modules as m;
@@ -140,7 +141,6 @@ pub struct Hud {
 
 const PANEL: u32 = 0x9016_1210;
 const INK: u32 = 0xffee_e6de;
-const RUST: u32 = 0xffd9_6b32;
 const ALERT: u32 = 0xffff_5555;
 
 pub fn facing(yaw: f32) -> &'static str {
@@ -211,7 +211,7 @@ impl Hud {
             for (i, line) in column.iter().enumerate() {
                 let y = 4 + i as i32 * 12;
                 out.rect(x, y, line.len() as i32 * 6 + 8, 11, PANEL);
-                out.rect(x, y, 1, 11, RUST);
+                out.rect(x, y, 1, 11, accent());
                 out.text(x + 4, y + 2, INK, false, line);
             }
             x += column.iter().map(|l| l.len() as i32 * 6 + 8).max().unwrap_or(0) + 4;
@@ -240,7 +240,7 @@ impl Hud {
         }
         // shows for the first 15 seconds of every played hour
         if on[m::BREAKS] && secs >= 3600 && secs % 3600 < 15 {
-            out.text(f.width / 2, 24, RUST, true, "Another hour played. Stretch and grab a drink.");
+            out.text(f.width / 2, 24, accent(), true, "Another hour played. Stretch and grab a drink.");
         }
     }
 
@@ -263,7 +263,7 @@ fn keystrokes(f: &Frame, out: &mut Writer) {
                 ("SPACE", 4, 0, 40, 58), ("LMB", 5, 0, 60, 28), ("RMB", 6, 30, 60, 28)];
     for (label, bit, dx, dy, w) in caps {
         let down = f.keys & (1 << bit) != 0;
-        out.rect(x + dx, 4 + dy, w, 18, if down { RUST } else { PANEL });
+        out.rect(x + dx, 4 + dy, w, 18, if down { accent() } else { PANEL });
         out.text(x + dx + w / 2, 9 + dy, INK, true, label);
     }
 }

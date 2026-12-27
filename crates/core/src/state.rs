@@ -1,7 +1,7 @@
 //! Settings, persisted as `rusting.json` in the game directory.
 
 use crate::json::Json;
-use crate::{modules, thirdparty};
+use crate::{modules, theme, thirdparty};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,8 @@ pub struct Config {
     pub on: Vec<bool>,
     pub mods: BTreeMap<String, bool>,
     pub sync_url: String,
+    /// index into `theme::ALL`
+    pub theme: usize,
     /// for the chat word filter; edit the list in rusting.json
     pub blocked_words: Vec<String>,
 }
@@ -24,7 +26,10 @@ impl Config {
                 .and_then(|j| j.get(section)?.get(key)?.bool())
                 .unwrap_or(fallback)
         };
+        let theme = theme::index_of(saved.as_ref().and_then(|j| j.get("theme")?.str()).unwrap_or(""));
+        theme::select(theme);
         Config {
+            theme,
             on: modules::ALL.iter().map(|m| flag("modules", m.id, m.default_on)).collect(),
             mods: thirdparty::ALL
                 .iter()
@@ -54,6 +59,7 @@ impl Config {
         let root = Json::Obj(BTreeMap::from([
             ("modules".to_string(), Json::Obj(modules)),
             ("mods".to_string(), Json::Obj(mods)),
+            ("theme".to_string(), Json::Str(theme::ALL[self.theme].id.to_string())),
             ("sync_url".to_string(), Json::Str(self.sync_url.clone())),
             (
                 "blocked_words".to_string(),
