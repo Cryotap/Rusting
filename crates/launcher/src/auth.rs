@@ -19,16 +19,15 @@ pub struct Session {
     pub access_token: String,
 }
 
-/// The id of your Azure app registration. It is public, not a secret, and Mojang
-/// has to approve it before its services will accept sign-ins from it.
+/// Rusting's Azure app registration. It is public, not a secret.
+const CLIENT_ID: &str = "0c7d7729-0941-4040-8881-097fadac012b";
+
+/// `client-id.txt` next to the launcher overrides the built-in id, for forks.
 pub fn client_id() -> Result<String, String> {
     let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("client-id.txt")));
-    beside
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .or_else(|| option_env!("RUSTING_CLIENT_ID").map(str::to_string))
-        .map(|s| s.trim().to_string())
-        .filter(|s| s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
-        .ok_or_else(|| "no Microsoft app id: put yours in client-id.txt next to the launcher".into())
+    let id = beside.and_then(|p| std::fs::read_to_string(p).ok()).map_or(CLIENT_ID.to_string(), |s| s.trim().to_string());
+    let valid = id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    valid.then_some(id).ok_or_else(|| "client-id.txt does not hold an app id".into())
 }
 
 fn token_file() -> Result<PathBuf, String> {

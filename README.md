@@ -58,8 +58,8 @@ Sign-in does not work until you do this.
    redirect URI `http://localhost`.
 2. Ask Mojang to approve it: https://aka.ms/mce-reviewappid. Until approved,
    Minecraft services answer 403.
-3. In the GitHub repository, add an Actions **variable** `RUSTING_CLIENT_ID`
-   with the app id, or put it in `client-id.txt` next to the launcher.
+3. The app id is `CLIENT_ID` in `crates/launcher/src/auth.rs`; a fork can override it
+   with `client-id.txt` next to the launcher.
 
 The saved sign-in is the file `.rusting/account`. Anyone who can read your files
 could use it; "Sign out" deletes it.
