@@ -4,7 +4,9 @@
 pub enum Tab {
     Hud,
     Assist,
-    Visual,
+    Info,
+    Tweaks,
+    Safety,
     Cosmetics,
     Replay,
 }
@@ -43,9 +45,9 @@ modules! {
     ARMORHUD = "armorhud", "Armour HUD", Hud, true, &[];
     EFFECTS = "effects", "Effect timers", Hud, true, &[];
     SATURATION = "saturation", "Saturation", Hud, true, &[];
-    ZOOM = "zoom", "Zoom (hold C)", Visual, false,
+    ZOOM = "zoom", "Zoom (hold C)", Tweaks, false,
         &["Zoom is banned by some", "competitive/event servers"];
-    NOHURT = "nohurt", "No hurt shake", Visual, false,
+    NOHURT = "nohurt", "No hurt shake", Tweaks, false,
         &["Banned on PvP servers", "such as The Hive"];
     SPEED = "speed", "Speedometer", Hud, false, &[];
     ODOMETER = "odometer", "Odometer", Hud, false, &[];
@@ -63,7 +65,53 @@ modules! {
     TOOLWEAR = "toolwear", "Tool break alert", Assist, true, &[];
     READY = "ready", "Ready Check", Assist, true, &[];
     CHRONICLE = "chronicle", "Chronicle (mark: B)", Assist, true, &[];
-    CROSSHAIR = "crosshair", "Rust crosshair", Visual, false, &[];
+    XP = "xp", "XP to next level", Info, false, &[];
+    XPRATE = "xprate", "XP per hour", Info, false, &[];
+    HELDTOTAL = "heldtotal", "Held item total", Info, false, &[];
+    TORCHES = "torches", "Torch counter", Info, false, &[];
+    PEARLS = "pearls", "Ender pearls", Info, false, &[];
+    ROCKETS = "rockets", "Rocket counter", Info, false, &[];
+    GAPPLES = "gapples", "Golden apples", Info, false, &[];
+    ELYTRA = "elytra", "Elytra flight time", Info, false, &[];
+    AIRTIME = "airtime", "Air timer", Info, false, &[];
+    EXPIRING = "expiring", "Effect ending alert", Info, false, &[];
+    MOON = "moon", "Moon phase", Info, false, &[];
+    BEDTIME = "bedtime", "Sleep reminder", Info, false, &[];
+    PHANTOM = "phantom", "Phantom warning", Info, false, &[];
+    WEATHER = "weather", "Weather", Info, false, &[];
+    ORE = "ore", "Ore height guide", Info, false, &[];
+    CHUNK = "chunk", "Chunk position", Info, false, &[];
+    BIOME = "biome", "Biome name", Info, false, &[];
+    BED = "bed", "Bed finder", Info, false, &[];
+    OFFHAND = "offhand", "Off hand totem alert", Info, false, &[];
+    MEMORY = "memory", "Memory use", Info, false, &[];
+    BGFPS = "bgfps", "Background FPS saver", Tweaks, false, &[];
+    MENUFPS = "menufps", "Menu FPS saver", Tweaks, false, &[];
+    AWAYFPS = "awayfps", "Away FPS saver", Tweaks, false, &[];
+    AUTOVIEW = "autoview", "Auto view distance", Tweaks, false, &[];
+    AUTOPARTICLES = "autoparticles", "Auto particles", Tweaks, false, &[];
+    AUTOCLOUDS = "autoclouds", "Auto clouds off", Tweaks, false, &[];
+    BGMUTE = "bgmute", "Mute in background", Tweaks, false, &[];
+    NORAIN = "norain", "Silent weather", Tweaks, false, &[];
+    BATTLEHUSH = "battlehush", "Battle music hush", Tweaks, false, &[];
+    GLIDECAM = "glidecam", "Elytra camera", Tweaks, false, &[];
+    RIDECAM = "ridecam", "Riding camera", Tweaks, false, &[];
+    WORDFILTER = "wordfilter", "Chat word filter", Tweaks, false, &[];
+    ANTISPAM = "antispam", "Anti repeat spam", Tweaks, false, &[];
+    HIDEJOINS = "hidejoins", "Hide join messages", Tweaks, false, &[];
+    HIDEADVANCE = "hideadvance", "Hide advancements", Tweaks, false, &[];
+    MENTION = "mention", "Mention sound", Tweaks, false, &[];
+    SHORTHAND = "shorthand", "Chat shorthand", Tweaks, false, &[];
+    TYPOGUARD = "typoguard", "Command typo guard", Tweaks, false, &[];
+    COORDGUARD = "coordguard", "Coordinate guard", Safety, true, &[];
+    PASSGUARD = "passguard", "Password guard", Safety, true, &[];
+    LINKWARN = "linkwarn", "Scam link warning", Safety, true, &[];
+    SCAMWARN = "scamwarn", "Account scam warning", Safety, true, &[];
+    CLICKWARN = "clickwarn", "Hidden action warning", Safety, true, &[];
+    SECRETGUARD = "secretguard", "Token guard", Safety, true, &[];
+    CONTACTGUARD = "contactguard", "Email and phone guard", Safety, true, &[];
+    MODWATCH = "modwatch", "Mod file watch", Safety, true, &[];
+    CROSSHAIR = "crosshair", "Rust crosshair", Tweaks, false, &[];
     HALO = "halo", "Halo", Cosmetics, false, &[];
     CROWN = "crown", "Ember crown", Cosmetics, false, &[];
     WINGS = "wings", "Gear wings", Cosmetics, false, &[];
@@ -75,6 +123,11 @@ modules! {
     HORNS = "horns", "Iron horns", Cosmetics, false, &[];
     FIREFLIES = "fireflies", "Fireflies", Cosmetics, false, &[];
     TAIL = "tail", "Clockwork tail", Cosmetics, false, &[];
+    TOPHAT = "tophat", "Top hat", Cosmetics, false, &[];
+    MASK = "mask", "Iron mask", Cosmetics, false, &[];
+    SCARF = "scarf", "Scarlet scarf", Cosmetics, false, &[];
+    MOTH = "moth", "Moth pet", Cosmetics, false, &[];
+    FROST = "frost", "Frost aura", Cosmetics, false, &[];
     RECORD = "record", "Ghost recorder", Replay, false,
         &["Some servers ban recorders:", "check strict PvP/event rules"];
     PLAYBACK = "playback", "Ghost playback", Replay, false,

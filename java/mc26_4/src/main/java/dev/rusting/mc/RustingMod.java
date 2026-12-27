@@ -56,7 +56,9 @@ public final class RustingMod implements ClientModInitializer {
         bookmarkKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.rusting.bookmark", InputConstants.KEY_B, KeyMapping.Category.MISC));
 
+        Tweaks.register(client);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            client.identify(mc.getUser().getProfileId());
             client.checkAccount(mc.isDemo(), serverId -> mc.services().sessionService().joinServer(
                     mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId));
             // covers quick-play launches that skip the title screen
@@ -143,7 +145,37 @@ public final class RustingMod implements ClientModInitializer {
         return new Client.Vitals(player.getHealth(), player.getMaxHealth(), player.getFoodData().getFoodLevel(),
                 player.getAirSupply(), player.getMaxAirSupply(), dimension, (int) (mc.level.getOverworldClockTime() / 24000),
                 max > 0 ? max - held.getDamageValue() : 0, max, totems, arrows, free, food,
-                player.hasEffect(MobEffects.FIRE_RESISTANCE));
+                player.hasEffect(MobEffects.FIRE_RESISTANCE), kit(mc, player));
+    }
+
+    private static Client.Kit kit(Minecraft mc, LocalPlayer player) {
+        var inventory = player.getInventory();
+        Item holding = player.getMainHandItem().getItem();
+        int held = 0, torches = 0, pearls = 0, rockets = 0, gapples = 0;
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            Item item = stack.getItem();
+            int n = stack.getCount();
+            held += item == holding ? n : 0;
+            torches += item == Items.TORCH || item == Items.SOUL_TORCH ? n : 0;
+            pearls += item == Items.ENDER_PEARL ? n : 0;
+            rockets += item == Items.FIREWORK_ROCKET ? n : 0;
+            gapples += item == Items.GOLDEN_APPLE || item == Items.ENCHANTED_GOLDEN_APPLE ? n : 0;
+        }
+        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
+        int glide = chest.getItem() == Items.ELYTRA
+                ? Math.max(0, chest.getMaxDamage() - chest.getDamageValue() - 1) : -1;
+        Runtime runtime = Runtime.getRuntime();
+        String biome = mc.level.getBiome(player.blockPosition()).unwrapKey()
+                .map(k -> k.identifier().getPath()).orElse("");
+        return new Client.Kit(player.experienceLevel, player.experienceProgress, held, torches, pearls, rockets,
+                gapples, glide, mc.level.isRaining(), mc.level.isThundering(), player.isSleeping(),
+                player.getOffhandItem().getItem() == Items.TOTEM_OF_UNDYING,
+                (int) ((runtime.totalMemory() - runtime.freeMemory()) >> 20), (int) (runtime.maxMemory() >> 20),
+                biome);
     }
 
     private static void tick(Minecraft mc) {

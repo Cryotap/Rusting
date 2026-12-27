@@ -10,6 +10,8 @@ pub struct Config {
     pub on: Vec<bool>,
     pub mods: BTreeMap<String, bool>,
     pub sync_url: String,
+    /// for the chat word filter; edit the list in rusting.json
+    pub blocked_words: Vec<String>,
 }
 
 impl Config {
@@ -33,6 +35,11 @@ impl Config {
                 .and_then(|j| j.get("sync_url")?.str())
                 .unwrap_or("")
                 .to_string(),
+            blocked_words: saved
+                .as_ref()
+                .and_then(|j| j.get("blocked_words"))
+                .map(|list| list.arr().iter().filter_map(|w| w.str().map(str::to_string)).collect())
+                .unwrap_or_default(),
             path,
         }
     }
@@ -48,6 +55,10 @@ impl Config {
             ("modules".to_string(), Json::Obj(modules)),
             ("mods".to_string(), Json::Obj(mods)),
             ("sync_url".to_string(), Json::Str(self.sync_url.clone())),
+            (
+                "blocked_words".to_string(),
+                Json::Arr(self.blocked_words.iter().cloned().map(Json::Str).collect()),
+            ),
         ]));
         // write then rename, so a crash never leaves half a file
         let tmp = self.path.with_extension("tmp");

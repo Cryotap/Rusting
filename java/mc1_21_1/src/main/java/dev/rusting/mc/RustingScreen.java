@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.Util;
 
 final class RustingScreen extends Screen {
     private final Screen parent;
@@ -30,6 +31,13 @@ final class RustingScreen extends Screen {
             @Override
             public void action(int code) {
                 run(code);
+            }
+
+            @Override
+            public void link(String url) {
+                // copied as well, in case the launcher cannot open a browser
+                minecraft.keyboardHandler.setClipboard(url);
+                Util.getPlatform().openUri(url);
             }
         });
         return true;

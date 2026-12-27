@@ -31,6 +31,21 @@ jobs:
           name: launcher-${{ matrix.target }}
           path: target/release/${{ matrix.exe }}
 
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-linux-android
+      - name: build the core with the NDK
+        run: |
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build --release --locked -p rusting-core --target aarch64-linux-android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-android-aarch64
+          path: target/aarch64-linux-android/release/librusting_core.so
+
   bridge:
     runs-on: ubuntu-22.04
     steps:
@@ -40,14 +55,14 @@ jobs:
       - run: sh scripts/smoke.sh
 
   mod:
-    needs: [rust, bridge]
+    needs: [rust, bridge, android]
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { dir: mc1_21_1, jdk: '21', gradle: '8.12' }
-          - { dir: mc26_4, jdk: '25', gradle: '9.9.0' }
+          - { dir: mc1_21_1, mc: '1.21.1', jdk: '21', gradle: '8.12' }
+          - { dir: mc26_4, mc: '26.4', jdk: '25', gradle: '9.9.0' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -67,4 +82,13 @@ jobs:
         with:
           name: jar-${{ matrix.dir }}
           path: java/${{ matrix.dir }}/build/libs/*.jar
+          if-no-files-found: error
+      - name: make the Android modpack for Zalith
+        run: |
+          jar=$(ls java/${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources | head -n 1)
+          cargo run --release --locked -p rusting-launcher -- mrpack ${{ matrix.mc }} "$jar" RustingClient-${{ matrix.mc }}-android.mrpack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-pack-${{ matrix.mc }}
+          path: RustingClient-${{ matrix.mc }}-android.mrpack
           if-no-files-found: error

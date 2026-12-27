@@ -58,7 +58,7 @@ public class Smoke {
         ImageIO.write(checking.image, "png", new File(args[0], "signin.png"));
         Client.Hud sample = new Client.Hud(W, H, 240, 23, 10.5, 64, -3, 90, 6000, 1,
                 new int[] {5, 0, 0, 0}, new int[] {100, 0, 0, 0}, 5, List.of(new Client.Effect("Speed", 90, 1)),
-                new Client.Vitals(4, 20, 5, 300, 300, 0, 11, 3, 100, 1, 8, 4, 12, false));
+                new Client.Vitals(4, 20, 5, 300, 300, 0, 11, 3, 100, 1, 8, 4, 12, false, new Client.Kit(30, 0.5f, 64, 12, 3, 20, 2, 400, false, false, false, false, 900, 2048, "dark_forest")));
         Picture locked = new Picture();
         client.hud(sample, locked);
         check(locked.drawn == 0, "nothing works before sign-in");
@@ -92,7 +92,7 @@ public class Smoke {
         client.openSettings(true);
         client.menu(W, H, 0, 0, false, new Picture());
         // six centred tabs; the last one is the Java mod list
-        client.click(W / 2 + 120, 16, false, capture);
+        client.click(W / 2 + 140, 16, false, capture);
         Picture mods = new Picture();
         client.menu(W, H, 0, 0, false, mods);
         ImageIO.write(mods.image, "png", new File(args[0], "mods.png"));
@@ -104,12 +104,23 @@ public class Smoke {
         List<Client.Actor> me = List.of(new Client.Actor(UUID.randomUUID(), 0, 64, 0, 0));
         client.tick(true, me, "Steve", id -> {}, new Canvas() {});
         client.hud(new Client.Hud(W, H, 240, 23, 10.5, 64, -3, 90, 13000, 0, new int[4], new int[4], 0, List.of(),
-                new Client.Vitals(0, 20, 20, 300, 300, 1, 11, 0, 0, 0, 0, 30, 0, false)), new Picture());
+                new Client.Vitals(0, 20, 20, 300, 300, 1, 11, 0, 0, 0, 0, 30, 0, false, new Client.Kit(30, 0.5f, 64, 12, 3, 20, 2, 400, false, false, false, false, 900, 2048, "dark_forest"))), new Picture());
         Picture ready = new Picture();
         client.hud(sample, new Picture());
         client.hud(new Client.Hud(W, H, 240, 23, 2, 64, 1, 90, 13000, 0, new int[4], new int[4], 0, List.of(),
-                new Client.Vitals(18, 20, 20, 300, 300, 1, 11, 0, 0, 1, 0, 30, 9, true)), ready);
+                new Client.Vitals(18, 20, 20, 300, 300, 1, 11, 0, 0, 1, 0, 30, 9, true, new Client.Kit(30, 0.5f, 64, 12, 3, 20, 2, 400, false, false, false, false, 900, 2048, "dark_forest"))), ready);
         ImageIO.write(ready.image, "png", new File(args[0], "ready.png"));
+        client.openSettings(true);
+        client.menu(W, H, 0, 0, false, new Picture());
+        client.click(W / 2 - 24, 16, false, capture);
+        client.menu(W, H, 0, 0, false, new Picture());
+        client.click(W / 2 - 150, 72, false, capture);
+        Client.Want want = client.behave(new Client.State(false, false, false, 0, 0, 0, 0, 0, 60, 20, false, false));
+        check(want.fpsCap() == 10, "background fps saver");
+        check(!client.chatIn("", "hello", "Steve", "").hide(), "chat passes through");
+        check(client.chatOut(false, "hi :heart:", 0, 0, 0, true).text().equals("hi :heart:"), "shorthand off by default");
+        check(!client.chatIn("", "free nitro here", "Steve", "").warning().isEmpty(), "scam warning");
+        check(!client.chatOut(false, "mail me a@example.com", 0, 0, 0, true).warning().isEmpty(), "contact guard");
         client.flush();
         check(Files.list(dir.resolve("chronicle")).findAny().isPresent(), "chronicle written");
         client.openSettings(true);

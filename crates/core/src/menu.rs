@@ -1,5 +1,6 @@
 //! Title, sign-in and settings screens, laid out in GUI pixels.
 
+use crate::cosmetics;
 use crate::jni::SIGNED_IN;
 use crate::modules::{self, Tab};
 use crate::state::Config;
@@ -21,6 +22,10 @@ pub const QUIT: u8 = 4;
 pub const CLOSE: u8 = 5;
 pub const RETRY_SIGN_IN: u8 = 6;
 pub const TOGGLE_SHADERS: u8 = 7;
+/// Plus the index into `cosmetics::PAID`.
+pub const BUY: u8 = 16;
+/// Handled inside the core; Java never sees it.
+pub const APPROVE_MODS: u8 = 8;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
@@ -49,6 +54,7 @@ enum Hit {
     Home,
     Module(usize),
     Extern(usize),
+    Buy(usize),
 }
 
 struct Button {
@@ -73,13 +79,27 @@ pub struct Menu {
     pub page: Page,
     /// 0 off, 1 on, 2 Iris not installed
     pub shaders: u8,
+    pub owned: u16,
+    /// (cosmetic, pence) as listed by the shop server
+    pub prices: Vec<(String, i32)>,
+    opened_checkout: bool,
+    pub mod_changes: Vec<String>,
     section: Section,
     buttons: Vec<Button>,
 }
 
 impl Default for Menu {
     fn default() -> Self {
-        Menu { page: Page::Title, shaders: 2, section: Section::Own(Tab::Hud), buttons: Vec::new() }
+        Menu {
+            page: Page::Title,
+            shaders: 2,
+            owned: 0,
+            prices: Vec::new(),
+            opened_checkout: false,
+            mod_changes: Vec::new(),
+            section: Section::Own(Tab::Hud),
+            buttons: Vec::new(),
+        }
     }
 }
 
@@ -114,6 +134,10 @@ impl Menu {
             self.sign_in(auth, &s, out);
         } else if self.page == Page::Title {
             self.title(&s, out);
+            if cfg.on[modules::MODWATCH] && !self.mod_changes.is_empty() {
+                let note = format!("{} mod file(s) changed: see Safety", self.mod_changes.len());
+                out.text(s.w / 2, 8, WARN, true, &note);
+            }
         } else {
             self.settings(cfg, &s, out);
         }
@@ -162,7 +186,8 @@ impl Menu {
             (&GEAR, "Options", Hit::Action(OPEN_OPTIONS)),
             (&POWER, "Quit", Hit::Action(QUIT)),
         ]);
-        out.text(s.w / 2, s.h - 11, FAINT, true, "Not affiliated with Mojang or Microsoft");
+        out.text(s.w / 2, s.h - 20, FAINT, true, "Not an official Minecraft product.");
+        out.text(s.w / 2, s.h - 10, FAINT, true, "Not approved by or associated with Mojang or Microsoft.");
     }
 
     fn sign_in(&mut self, auth: u8, s: &Screen, out: &mut Writer) {
@@ -189,17 +214,20 @@ impl Menu {
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
         icon(out, &BACK, 13, 13, if hot { RUST } else { MUTED });
 
-        let tabs = [("HUD", Section::Own(Tab::Hud)), ("Assist", Section::Own(Tab::Assist)), ("Visual", Section::Own(Tab::Visual)),
+        let tabs = [("HUD", Section::Own(Tab::Hud)), ("Assist", Section::Own(Tab::Assist)), ("Info", Section::Own(Tab::Info)), ("Tweaks", Section::Own(Tab::Tweaks)), ("Safety", Section::Own(Tab::Safety)),
                     ("Cosmetics", Section::Own(Tab::Cosmetics)), ("Replay", Section::Own(Tab::Replay)),
                     ("Mods", Section::Mods)];
-        let widths = tabs.map(|(label, _)| label.len() as i32 * 6 + 12);
-        let mut x = s.w / 2 - widths.iter().sum::<i32>() / 2;
+        // on narrow screens the padding goes, and the row never runs under the back button
+        let letters: i32 = tabs.iter().map(|(label, _)| label.len() as i32 * 6).sum();
+        let pad = if letters + tabs.len() as i32 * 6 + 60 > s.w { 0 } else { 6 };
+        let widths = tabs.map(|(label, _)| label.len() as i32 * 6 + pad);
+        let mut x = (s.w / 2 - widths.iter().sum::<i32>() / 2).max(28);
         for ((label, section), width) in tabs.into_iter().zip(widths) {
             let hot = self.area(s.mouse, x, 10, width, 16, Hit::Settings(section));
             let active = self.section == section;
             out.text(x + width / 2, 13, if hot || active { INK } else { MUTED }, true, label);
             if active {
-                out.rect(x + 6, 24, width - 12, 1, RUST);
+                out.rect(x + 3, 24, width - 6, 1, RUST);
             }
             x += width;
         }
@@ -218,7 +246,7 @@ impl Menu {
                 .map(|(i, m)| (Hit::Extern(i), m.name, cfg.mods[m.slug], m.warning))
                 .collect(),
         };
-        if self.section == Section::Own(Tab::Visual) && self.shaders < 2 {
+        if self.section == Section::Own(Tab::Tweaks) && self.shaders < 2 {
             rows.insert(0, (Hit::Action(TOGGLE_SHADERS), "Shaders", self.shaders == 1, &[]));
         }
 
@@ -228,6 +256,31 @@ impl Menu {
             let col = usize::from(y[1] < y[0]);
             let x = left + col as i32 * (column + 12);
             let height = if warning.is_empty() { 15 } else { 33 };
+            // paid cosmetics show a price until the shop says they are yours
+            let sale = match hit {
+                Hit::Module(i) => cosmetics::PAID
+                    .iter()
+                    .position(|(slug, module)| {
+                        *module == i && cosmetics::paid_bit(slug).is_some_and(|b| self.owned & (1 << b) == 0)
+                    }),
+                _ => None,
+            };
+            if let Some(n) = sale {
+                let price = self.prices.iter().find(|(slug, _)| slug == cosmetics::PAID[n].0).map(|(_, p)| *p);
+                let label = match price {
+                    Some(p) => format!("Buy £{}.{:02}", p / 100, p % 100),
+                    None => "Shop offline".to_string(),
+                };
+                let hot = price.is_some() && self.area(s.mouse, x, y[col], column, height, Hit::Buy(n));
+                if hot {
+                    pill(out, x, y[col], column, height, GLASS);
+                }
+                out.text(x + 5, y[col] + 4, MUTED, false, name);
+                let color = if price.is_some() { RUST } else { FAINT };
+                out.text(x + column - 5 - label.chars().count() as i32 * 6, y[col] + 4, color, false, &label);
+                y[col] += height + 1;
+                continue;
+            }
             if self.area(s.mouse, x, y[col], column, height, hit) {
                 pill(out, x, y[col], column, height, GLASS);
             }
@@ -241,8 +294,31 @@ impl Menu {
             y[col] += height + 1;
         }
 
+        if self.section == Section::Own(Tab::Cosmetics) && self.opened_checkout {
+            out.text(s.w / 2, s.h - 12, MUTED, true, "Checkout link opened and copied");
+        }
+        if self.section == Section::Own(Tab::Safety) && cfg.on[modules::MODWATCH] && !self.mod_changes.is_empty() {
+            let mut line = y[0].max(y[1]) + 4;
+            for change in self.mod_changes.iter().take(4) {
+                out.text(s.w / 2, line, WARN, true, change);
+                line += 10;
+            }
+            if self.mod_changes.len() > 4 {
+                out.text(s.w / 2, line, WARN, true, &format!("and {} more", self.mod_changes.len() - 4));
+                line += 10;
+            }
+            let x = s.w / 2 - 70;
+            let hot = self.area(s.mouse, x, line + 2, 140, 14, Hit::Action(APPROVE_MODS));
+            pill(out, x, line + 2, 140, 14, if hot { GLASS_HOT } else { GLASS });
+            out.text(s.w / 2, line + 5, INK, true, "I made these changes");
+        }
         if self.section == Section::Mods {
-            out.text(s.w / 2, s.h - 12, FAINT, true, "These are Java mods: changes apply after a restart");
+            let note = if cfg!(target_os = "android") {
+                "Add or remove these mods in your launcher"
+            } else {
+                "These are Java mods: changes apply after a restart"
+            };
+            out.text(s.w / 2, s.h - 12, FAINT, true, note);
         }
     }
 
@@ -269,6 +345,10 @@ impl Menu {
             Some(Hit::Home) => {
                 self.page = Page::Title;
                 (None, false)
+            }
+            Some(Hit::Buy(n)) => {
+                self.opened_checkout = true;
+                (Some(BUY + n as u8), false)
             }
             Some(Hit::Module(i)) => {
                 cfg.on[i] = !cfg.on[i];

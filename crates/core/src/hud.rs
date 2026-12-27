@@ -1,4 +1,5 @@
 use crate::extras::Extras;
+use crate::info::Info;
 use crate::modules as m;
 use crate::wire::{Reader, Writer};
 use std::collections::VecDeque;
@@ -41,6 +42,28 @@ pub struct Vitals {
     pub free_slots: i32,
     pub food_items: i32,
     pub fire_resistance: bool,
+    pub kit: Kit,
+}
+
+/// Extra facts the Info mods need.
+#[derive(Default)]
+pub struct Kit {
+    pub level: i32,
+    pub progress: f32,
+    pub held: i32,
+    pub torches: i32,
+    pub pearls: i32,
+    pub rockets: i32,
+    pub gapples: i32,
+    /// seconds of glide left, -1 without an elytra
+    pub elytra: i32,
+    pub raining: bool,
+    pub thundering: bool,
+    pub sleeping: bool,
+    pub offhand_totem: bool,
+    pub used_mb: i32,
+    pub max_mb: i32,
+    pub biome: String,
 }
 
 impl Frame {
@@ -84,6 +107,23 @@ impl Frame {
             free_slots: r.i32()?,
             food_items: r.i32()?,
             fire_resistance: r.u8()? != 0,
+            kit: Kit {
+                level: r.i32()?,
+                progress: r.f32()?,
+                held: r.i32()?,
+                torches: r.i32()?,
+                pearls: r.i32()?,
+                rockets: r.i32()?,
+                gapples: r.i32()?,
+                elytra: r.i32()?,
+                raining: r.u8()? != 0,
+                thundering: r.u8()? != 0,
+                sleeping: r.u8()? != 0,
+                offhand_totem: r.u8()? != 0,
+                used_mb: r.i32()?,
+                max_mb: r.i32()?,
+                biome: r.str()?.to_string(),
+            },
         };
         Some(f)
     }
@@ -94,6 +134,7 @@ pub struct Hud {
     started_ms: Option<u64>,
     last_keys: u16,
     pub extras: Extras,
+    pub info: Info,
     clicks: [VecDeque<u64>; 2],
 }
 
@@ -160,13 +201,20 @@ impl Hud {
             lines.extend(f.effects.iter().map(|(name, secs, amp)| effect_line(name, *secs, *amp)));
         }
         lines.extend(self.extras.update(on, f, out));
+        self.info.lines(on, f, &mut lines);
         lines.extend_from_slice(extra);
 
-        for (i, line) in lines.iter().enumerate() {
-            let y = 4 + i as i32 * 12;
-            out.rect(4, y, line.len() as i32 * 6 + 8, 11, PANEL);
-            out.rect(4, y, 1, 11, RUST);
-            out.text(8, y + 2, INK, false, line);
+        // wrap into further columns instead of running off the bottom
+        let rows = ((f.height - 8) / 12).max(1) as usize;
+        let mut x = 4;
+        for column in lines.chunks(rows) {
+            for (i, line) in column.iter().enumerate() {
+                let y = 4 + i as i32 * 12;
+                out.rect(x, y, line.len() as i32 * 6 + 8, 11, PANEL);
+                out.rect(x, y, 1, 11, RUST);
+                out.text(x + 4, y + 2, INK, false, line);
+            }
+            x += column.iter().map(|l| l.len() as i32 * 6 + 8).max().unwrap_or(0) + 4;
         }
 
         if on[m::ARMORHUD] {

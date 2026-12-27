@@ -23,6 +23,10 @@ public final class Client {
     public static final int ACTION_RETRY_SIGN_IN = 6;
     public static final int ACTION_TOGGLE_SHADERS = 7;
 
+    private static final int ACTION_BUY = 16;
+    // same order as cosmetics::PAID in the Rust core
+    private static final String[] PAID = {"tophat", "mask", "scarf", "moth", "frost"};
+
     private static final int CHECKING = 0, SIGNED_IN = 1, REFUSED = 2;
 
     public record Effect(String name, int seconds, int amplifier) {}
@@ -34,7 +38,27 @@ public final class Client {
     /** Your own player's condition and pockets. Dimension: 0 overworld, 1 nether, 2 end. */
     public record Vitals(float health, float maxHealth, int food, int air, int maxAir, int dimension, int day,
                          int toolLeft, int toolMax, int totems, int arrows, int freeSlots, int foodItems,
-                         boolean fireResistance) {}
+                         boolean fireResistance, Kit kit) {}
+
+    /** Extra facts for the Info mods. Elytra is seconds of glide left, -1 without one. */
+    public record Kit(int level, float progress, int held, int torches, int pearls, int rockets, int gapples,
+                      int elytra, boolean raining, boolean thundering, boolean sleeping, boolean offhandTotem,
+                      int usedMb, int maxMb, String biome) {}
+
+    /** What the game is doing, for the Tweaks mods. */
+    public record State(boolean focused, boolean menu, boolean inWorld, float x, float y, float z, float yaw,
+                        float pitch, int fps, float health, boolean gliding, boolean riding) {}
+
+    /** Temporary overrides; a false or zero means "use the player's own setting". */
+    public record Want(int fpsCap, boolean shorterView, boolean fewerParticles, boolean noClouds, boolean muteAll,
+                       boolean muteWeather, boolean muteMusic, boolean thirdPerson) {
+        public static final Want NOTHING = new Want(0, false, false, false, false, false, false, false);
+    }
+
+    public record Incoming(boolean hide, boolean ping, String warning) {}
+
+    /** {@code warning} is empty when the message may be sent. */
+    public record Outgoing(String warning, String text) {}
 
     public record Actor(UUID id, double x, double y, double z, float yaw) {}
 
@@ -43,6 +67,9 @@ public final class Client {
     private final Bridge bridge = new Bridge();
     private final Map<UUID, Integer> peers = new HashMap<>();
     private Sync sync;
+    private UUID self;
+    private Sync.Shop shop;
+    private long shopAsked;
     private boolean cape;
     private boolean skin;
     private int mask;
@@ -85,10 +112,63 @@ public final class Client {
         in.put((byte) v.dimension()).putInt(v.day()).putInt(v.toolLeft()).putInt(v.toolMax());
         in.putInt(v.totems()).putInt(v.arrows()).putInt(v.freeSlots()).putInt(v.foodItems());
         in.put((byte) (v.fireResistance() ? 1 : 0));
+        Kit k = v.kit();
+        in.putInt(k.level()).putFloat(k.progress()).putInt(k.held()).putInt(k.torches()).putInt(k.pearls());
+        in.putInt(k.rockets()).putInt(k.gapples()).putInt(k.elytra());
+        flag(k.raining());
+        flag(k.thundering());
+        flag(k.sleeping());
+        flag(k.offhandTotem());
+        in.putInt(k.usedMb()).putInt(k.maxMb());
+        bridge.putString(k.biome());
         replay(bridge.send(Bridge.HUD), canvas);
     }
 
+    private void flag(boolean on) {
+        bridge.in.put((byte) (on ? 1 : 0));
+    }
+
+    /** Who the shop should look up. */
+    public void identify(UUID player) {
+        self = player;
+    }
+
+    private void refreshShop() {
+        if (sync == null || self == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        // often enough that a purchase shows up while the menu is still open
+        if (now - shopAsked > 10_000) {
+            shopAsked = now;
+            sync.shop(self);
+        }
+        Sync.Shop fresh = sync.pollShop();
+        if (fresh == null) {
+            return;
+        }
+        shop = fresh;
+        bridge.in.putShort((short) fresh.owned()).put((byte) fresh.items().size());
+        for (Sync.Item item : fresh.items()) {
+            bridge.putString(item.slug());
+            bridge.in.putInt(item.pence());
+        }
+        bridge.send(Bridge.SHOP);
+        refreshInfo();
+    }
+
+    private String checkout(int index) {
+        if (shop == null || self == null || index < 0 || index >= PAID.length) {
+            return null;
+        }
+        return shop.items().stream()
+                .filter(i -> i.slug().equals(PAID[index]) && i.url().startsWith("https://buy.stripe.com/"))
+                .map(i -> i.url() + "?client_reference_id=" + self.toString().replace("-", ""))
+                .findFirst().orElse(null);
+    }
+
     public void menu(int width, int height, int mouseX, int mouseY, boolean inWorld, Canvas canvas) {
+        refreshShop();
         bridge.in.putInt(width).putInt(height).putInt(mouseX).putInt(mouseY)
                 .putLong(System.currentTimeMillis()).put((byte) (inWorld ? 1 : 0));
         replay(bridge.send(Bridge.MENU), canvas);
@@ -110,6 +190,11 @@ public final class Client {
         } else if (action[0] == ACTION_TOGGLE_SHADERS) {
             Shaders.toggle();
             sendShaders();
+        } else if (action[0] >= ACTION_BUY) {
+            String url = checkout(action[0] - ACTION_BUY);
+            if (url != null) {
+                canvas.link(url);
+            }
         } else if (action[0] != 0) {
             canvas.action(action[0]);
         }
@@ -238,6 +323,58 @@ public final class Client {
         byte[] pixels = new byte[reply.remaining()];
         reply.get(pixels);
         return pixels;
+    }
+
+    public Want behave(State s) {
+        bridge.in.putLong(System.currentTimeMillis());
+        flag(s.focused());
+        flag(s.menu());
+        flag(s.inWorld());
+        bridge.in.putFloat(s.x()).putFloat(s.y()).putFloat(s.z()).putFloat(s.yaw()).putFloat(s.pitch());
+        bridge.in.putInt(s.fps()).putFloat(s.health());
+        flag(s.gliding());
+        flag(s.riding());
+        ByteBuffer r = bridge.send(Bridge.BEHAVE);
+        if (r.remaining() < 11) {
+            return Want.NOTHING;
+        }
+        return new Want(r.getInt(), r.get() != 0, r.get() != 0, r.get() != 0, r.get() != 0, r.get() != 0,
+                r.get() != 0, r.get() != 0);
+    }
+
+    /** @param key translation key of a system message, empty for player chat */
+    public Incoming chatIn(String key, String line, String myName, String clicks) {
+        putChat(key);
+        putChat(line);
+        putChat(myName);
+        putChat(clicks);
+        ByteBuffer r = bridge.send(Bridge.CHAT_IN);
+        return r.remaining() < 2 ? new Incoming(false, false, "")
+                : new Incoming(r.get() != 0, r.get() != 0, takeString(r));
+    }
+
+    public Outgoing chatOut(boolean command, String text, double x, double y, double z, boolean inWorld) {
+        flag(command);
+        putChat(text);
+        bridge.in.putDouble(x).putDouble(y).putDouble(z);
+        flag(inWorld);
+        bridge.in.putLong(System.currentTimeMillis());
+        ByteBuffer r = bridge.send(Bridge.CHAT_OUT);
+        if (!r.hasRemaining()) {
+            return new Outgoing("", text);
+        }
+        return new Outgoing(takeString(r), takeString(r));
+    }
+
+    // chat comes from the server, so keep it well inside the buffer
+    private void putChat(String s) {
+        bridge.putString(s.length() > 1000 ? s.substring(0, 1000) : s);
+    }
+
+    private static String takeString(ByteBuffer b) {
+        byte[] bytes = new byte[b.getShort()];
+        b.get(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     public void flush() {

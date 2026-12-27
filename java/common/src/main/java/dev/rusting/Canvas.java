@@ -14,4 +14,7 @@ public interface Canvas {
     default void particle(double x, double y, double z, int rgb, float scale) {}
 
     default void action(int code) {}
+
+    /** Show the player a web page. */
+    default void link(String url) {}
 }

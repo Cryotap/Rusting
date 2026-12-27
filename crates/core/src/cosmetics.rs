@@ -6,10 +6,23 @@ use crate::wire::Writer;
 use std::f64::consts::TAU;
 
 /// Bits shared with the sync server.
-pub const WORN: [usize; 10] = [
+pub const WORN: [usize; 15] = [
     m::HALO, m::CROWN, m::WINGS, m::TRAIL, m::CAPE,
     m::ORBIT, m::AURA, m::HORNS, m::FIREFLIES, m::TAIL,
+    m::TOPHAT, m::MASK, m::SCARF, m::MOTH, m::FROST,
 ];
+
+/// Bits anyone may wear. The rest must be bought.
+pub const FREE: u16 = 0x3ff;
+
+/// Paid cosmetics, by name and module. Never capes or cloaks.
+pub const PAID: [(&str, usize); 5] =
+    [("tophat", m::TOPHAT), ("mask", m::MASK), ("scarf", m::SCARF), ("moth", m::MOTH), ("frost", m::FROST)];
+
+pub fn paid_bit(slug: &str) -> Option<u16> {
+    let (_, module) = PAID.iter().find(|(s, _)| *s == slug)?;
+    WORN.iter().position(|i| i == module).map(|b| b as u16)
+}
 
 pub fn mask(on: &[bool]) -> u16 {
     WORN.iter().enumerate().fold(0, |acc, (bit, &i)| acc | (u16::from(on[i]) << bit))
@@ -53,6 +66,46 @@ pub fn emit(mask: u16, feet: [f64; 3], yaw: f32, tick: u64, out: &mut Writer) {
     if mask & 8 != 0 && tick % 3 == 0 {
         let wobble = (spin * 3.0).sin() * 0.2;
         out.particle(at(wobble, 0.15, 0.4), 0xa8481f, 0.8);
+    }
+    if mask & 1024 != 0 && tick % 4 == 0 {
+        for i in 0..10 {
+            let a = TAU * i as f64 / 10.0;
+            out.particle([x + a.cos() * 0.34, y + 2.02, z + a.sin() * 0.34], 0x1c1a19, 0.6);
+            for level in [2.18, 2.34] {
+                out.particle([x + a.cos() * 0.2, y + level, z + a.sin() * 0.2], 0x2a2624, 0.55);
+            }
+        }
+    }
+    if mask & 2048 != 0 && tick % 4 == 0 {
+        for i in -2..=2 {
+            let side = i as f64 * 0.11;
+            out.particle(at(side, 1.66, -0.3), 0x9a9ea6, 0.45);
+            out.particle(at(side, 1.5 + (i as f64).abs() * 0.04, -0.3), 0x70747c, 0.45);
+        }
+    }
+    if mask & 4096 != 0 && tick % 3 == 0 {
+        for i in 0..10 {
+            let a = TAU * i as f64 / 10.0;
+            out.particle([x + a.cos() * 0.3, y + 1.38, z + a.sin() * 0.3], 0xc0262c, 0.55);
+        }
+        for i in 1..=4 {
+            let sway = (tick as f64 * 0.1 + i as f64).sin() * 0.05;
+            out.particle(at(0.18 + sway, 1.38 - i as f64 * 0.13, 0.32), 0xa01e24, 0.5);
+        }
+    }
+    if mask & 8192 != 0 && tick % 2 == 0 {
+        let t = tick as f64 * 0.05;
+        let (side, up) = (0.75 + t.sin() * 0.15, 1.7 + (t * 2.3).sin() * 0.2);
+        let beat = (tick as f64 * 0.9).sin() * 0.08 + 0.12;
+        out.particle(at(side, up, 0.2), 0xd9b36c, 0.55);
+        out.particle(at(side - beat, up + beat, 0.2), 0xf1ddb0, 0.45);
+        out.particle(at(side + beat, up + beat, 0.2), 0xf1ddb0, 0.45);
+    }
+    if mask & 16384 != 0 && tick % 3 == 0 {
+        for i in 0..6 {
+            let a = TAU * i as f64 / 6.0 - spin;
+            out.particle([x + a.cos() * 0.9, y + 0.1 + (tick % 30) as f64 * 0.02, z + a.sin() * 0.9], 0xa8e8ff, 0.5);
+        }
     }
     if mask & 32 != 0 && tick % 2 == 0 {
         for i in 0..3 {

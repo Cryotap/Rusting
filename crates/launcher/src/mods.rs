@@ -8,13 +8,15 @@ use rusting_core::thirdparty;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-struct Release {
+pub struct Release {
     /// the toggle that caused this file to be installed
     owner: &'static str,
     project: String,
-    file: String,
-    url: String,
-    sha512: String,
+    pub file: String,
+    pub url: String,
+    pub sha512: String,
+    pub sha1: String,
+    pub size: f64,
     requires: Vec<String>,
 }
 
@@ -46,6 +48,11 @@ fn pick(list: &Json) -> Option<Release> {
         file: f.get("filename")?.str()?.to_string(),
         url: f.get("url")?.str()?.to_string(),
         sha512: f.get("hashes")?.get("sha512")?.str()?.to_string(),
+        sha1: f.get("hashes")?.get("sha1").and_then(Json::str).unwrap_or("").to_string(),
+        size: match f.get("size") {
+            Some(Json::Num(n)) => *n,
+            _ => 0.0,
+        },
         requires: v
             .get("dependencies")
             .map(Json::arr)
@@ -83,6 +90,18 @@ fn resolve(id: &str, mc: &str, seen: &mut BTreeSet<String>, plan: &mut Vec<Relea
         plan.push(release);
     }
     Ok(())
+}
+
+/// Every file needed for the given mods, or an error if any of them is missing.
+pub fn plan(mc: &str, slugs: &[&str]) -> Result<Vec<Release>, String> {
+    let (mut plan, mut seen) = (Vec::new(), BTreeSet::new());
+    for slug in slugs {
+        resolve(slug, mc, &mut seen, &mut plan).map_err(|e| format!("{slug}: {e}"))?;
+    }
+    if plan.iter().any(|r| !net::allowed(&r.url) || r.sha1.is_empty()) {
+        return Err("unexpected download details from Modrinth".into());
+    }
+    Ok(plan)
 }
 
 pub fn sync(instance: &Path, mc: &str) -> Result<(), String> {

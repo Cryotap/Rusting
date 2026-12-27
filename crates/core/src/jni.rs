@@ -3,8 +3,10 @@
 //! Using direct byte buffers means we need exactly two JNI functions, so there
 //! is no binding crate here.
 
+use crate::behave::{self, Behave, Now};
 use crate::hud::{Frame, Hud};
-use crate::menu::{Menu, Page, Screen};
+use crate::menu::{self, Menu, Page, Screen};
+use crate::shield::{self, ModWatch};
 use crate::modules as m;
 use crate::plugin::{self, ModState, Plugin};
 use crate::replay::{self, Recorder, Sample};
@@ -28,6 +30,10 @@ pub const FLUSH: i32 = 8;
 pub const INFO: i32 = 9;
 pub const AUTH: i32 = 10;
 pub const SHADERS: i32 = 11;
+pub const SHOP: i32 = 12;
+pub const BEHAVE: i32 = 13;
+pub const CHAT_IN: i32 = 14;
+pub const CHAT_OUT: i32 = 15;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -36,9 +42,13 @@ struct Client {
     dir: PathBuf,
     cfg: Config,
     hud: Hud,
+    behave: Behave,
+    watch: ModWatch,
     menu: Menu,
     plugins: Vec<Plugin>,
     peers: HashMap<[u8; 16], u16>,
+    /// bits the shop server says this player has bought
+    owned: u16,
     recorder: Option<Recorder>,
     ghost: Option<Vec<Vec<Sample>>>,
     ghost_at: usize,
@@ -53,10 +63,13 @@ impl Client {
         Client {
             cfg: Config::load(&dir),
             plugins: plugin::load_all(&dir.join("rust-mods")),
+            watch: ModWatch::start(&dir),
             dir,
             hud: Hud::default(),
+            behave: Behave::default(),
             menu: Menu::default(),
             peers: HashMap::new(),
+            owned: 0,
             recorder: None,
             ghost: None,
             ghost_at: 0,
@@ -78,6 +91,11 @@ impl Client {
         let _ = rec.save(&dir.join("latest.rrp"));
     }
 
+    /// What you have switched on and are allowed to wear.
+    fn worn(&self) -> u16 {
+        cosmetics::mask(&self.cfg.on) & (cosmetics::FREE | self.owned)
+    }
+
     fn on_tick(&mut self, r: &mut Reader, out: &mut Writer) -> Option<()> {
         self.tick += 1;
         let third_person = r.u8()? != 0;
@@ -90,7 +108,7 @@ impl Client {
             samples.push(Sample { id, pos });
             // entry 0 is always the local player
             let worn = if i == 0 {
-                if third_person { cosmetics::mask(&self.cfg.on) } else { 0 }
+                if third_person { self.worn() } else { 0 }
             } else {
                 *self.peers.get(&id).unwrap_or(&0)
             };
@@ -126,7 +144,7 @@ impl Client {
 
     fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
         // nothing works until the account has been checked
-        if self.auth != SIGNED_IN && matches!(op, HUD | TICK | CAPE | INFO) {
+        if self.auth != SIGNED_IN && matches!(op, HUD | TICK | CAPE | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
             return Some(());
         }
         match op {
@@ -144,12 +162,18 @@ impl Client {
                 let ms = r.u64()?;
                 let in_world = r.u8()? != 0;
                 let screen = Screen { w, h, mouse: (mx, my), ms, in_world };
+                self.watch.poll();
+                self.menu.mod_changes.clone_from(&self.watch.changes);
                 self.menu.draw(&self.cfg, self.auth, screen, out);
             }
             CLICK => {
                 let (x, y) = (r.i32()?, r.i32()?);
                 let in_world = r.u8()? != 0;
                 let (action, changed) = self.menu.click(&mut self.cfg, x, y, in_world);
+                if action == Some(menu::APPROVE_MODS) {
+                    self.watch.approve();
+                    return Some(());
+                }
                 if changed {
                     let _ = self.cfg.save();
                 }
@@ -173,6 +197,68 @@ impl Client {
                 // a full or read-only disk loses the diary entry, nothing else
                 let _ = chronicle.save(&self.dir.join("chronicle"));
                 self.hud.extras.leave_world();
+                self.hud.info.leave_world();
+            }
+            BEHAVE => {
+                let now = Now {
+                    ms: r.u64()?,
+                    focused: r.u8()? != 0,
+                    menu: r.u8()? != 0,
+                    in_world: r.u8()? != 0,
+                    pose: [r.f32()?, r.f32()?, r.f32()?, r.f32()?, r.f32()?],
+                    fps: r.i32()?,
+                    health: r.f32()?,
+                    gliding: r.u8()? != 0,
+                    riding: r.u8()? != 0,
+                };
+                let w = self.behave.settings(&self.cfg.on, &now);
+                out.raw(&[&w.fps_cap.to_le_bytes()]);
+                let flags = [w.shorter_view, w.fewer_particles, w.no_clouds, w.mute_all, w.mute_weather, w.mute_music, w.third_person];
+                out.raw(&[&flags.map(u8::from)]);
+            }
+            CHAT_IN => {
+                let (key, line, me) = (r.str()?, r.str()?, r.str()?);
+                let (hide, ping) = self.behave.incoming(&self.cfg.on, &self.cfg.blocked_words, key, line, me);
+                out.raw(&[&[u8::from(hide), u8::from(ping)]]);
+                let clicks = r.str()?;
+                let on = &self.cfg.on;
+                let warning = if hide {
+                    None
+                } else if let Some(action) = shield::hidden_action(clicks).filter(|_| on[m::CLICKWARN]) {
+                    Some(action)
+                } else if on[m::LINKWARN] && shield::scam_link(line) {
+                    Some("That link looks like a scam. Do not open it.".to_string())
+                } else if on[m::SCAMWARN] && shield::scam_talk(line) {
+                    Some("Careful: never share your password or token, or run code for anyone.".to_string())
+                } else {
+                    None
+                };
+                let warning = warning.unwrap_or_default();
+                out.raw(&[&(warning.len() as u16).to_le_bytes(), warning.as_bytes()]);
+            }
+            CHAT_OUT => {
+                let command = r.u8()? != 0;
+                let text = r.str()?;
+                let pos = [r.f64()?, r.f64()?, r.f64()?];
+                let in_world = r.u8()? != 0;
+                let ms = r.u64()?;
+                // commands arrive without their slash
+                let full = if command { format!("/{text}") } else { text.to_string() };
+                let held = self.behave.guard(&self.cfg.on, &full, pos, in_world, ms);
+                let expand = !command && self.cfg.on[m::SHORTHAND];
+                let sent = if expand { behave::expand(text) } else { text.to_string() };
+                for part in [held.unwrap_or(""), sent.as_str()] {
+                    out.raw(&[&(part.len() as u16).to_le_bytes(), part.as_bytes()]);
+                }
+            }
+            SHOP => {
+                self.owned = r.u16()?;
+                self.menu.owned = self.owned;
+                self.menu.prices.clear();
+                for _ in 0..r.u8()? {
+                    let slug = r.str()?.to_string();
+                    self.menu.prices.push((slug, r.i32()?));
+                }
             }
             INFO => {
                 // flags Java needs, then the sync server address
@@ -182,7 +268,7 @@ impl Client {
                     u8::from(self.cfg.on[m::ZOOM]),
                     u8::from(self.cfg.on[m::NOHURT]),
                 ]]);
-                out.raw(&[&cosmetics::mask(&self.cfg.on).to_le_bytes()]);
+                out.raw(&[&self.worn().to_le_bytes()]);
                 out.raw(&[self.cfg.sync_url.as_bytes()]);
             }
             _ => return None,

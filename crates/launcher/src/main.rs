@@ -1,5 +1,6 @@
 mod medic;
 mod mods;
+mod mrpack;
 mod net;
 mod profile;
 
@@ -18,6 +19,7 @@ const HELP: &str = "Rusting Client
   rusting trust <version> <mod-file>     allow a custom Rust mod
   rusting replay <file.rrp> <map.svg>    draw the paths in a ghost replay
   rusting medic <version>                explain the last crash
+  rusting mrpack <version> <jar> <out>   make the Android (Zalith) modpack
 
 Versions: 1.21.1 to 1.21.11, and 26.1 to 26.4.x";
 
@@ -115,6 +117,7 @@ fn run(args: &[&str]) -> Result<(), String> {
         ["enable", mc, slug] => set(mc, slug, true),
         ["disable", mc, slug] => set(mc, slug, false),
         ["trust", mc, file] => trust(mc, file),
+        ["mrpack", mc, jar, out] => mrpack::build(mc, Path::new(jar), Path::new(out)),
         ["medic", mc] => medic::report(&instance(mc)?),
         ["replay", file, out] => {
             let ticks = replay::load(Path::new(file)).ok_or("not a readable replay")?;

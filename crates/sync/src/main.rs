@@ -6,31 +6,37 @@
 //!
 //! Speaks plain HTTP on localhost. Put a TLS reverse proxy in front of it.
 
+mod shop;
+
+use rusting_core::cosmetics::FREE;
 use rusting_core::json::Json;
+use shop::Shop;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const CHALLENGE_TTL: Duration = Duration::from_secs(30);
 const ENTRY_TTL: Duration = Duration::from_secs(3600);
 const MAX_ENTRIES: usize = 100_000;
 const MAX_CONNECTIONS: usize = 128;
+const MAX_WEBHOOK: usize = 64 * 1024;
 
 #[derive(Default)]
 struct Store {
     challenges: HashMap<String, (String, Instant)>,
     worn: HashMap<String, (u16, Instant)>,
+    shop: Shop,
 }
 
 fn valid_name(s: &str) -> bool {
     (1..=16).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn valid_uuid(s: &str) -> bool {
+pub(crate) fn valid_uuid(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -93,7 +99,7 @@ fn route(method: &str, target: &str, store: &Mutex<Store>, verify: fn(&str, &str
             if s.worn.len() >= MAX_ENTRIES {
                 return (503, "full".into());
             }
-            s.worn.insert(uuid, (mask & 0x3ff, Instant::now()));
+            s.worn.insert(uuid, (mask & 0x7fff, Instant::now()));
             (200, "ok".into())
         }
         ("GET", "/lookup") => {
@@ -106,10 +112,19 @@ fn route(method: &str, target: &str, store: &Mutex<Store>, verify: fn(&str, &str
                 .take(64)
                 .filter_map(|id| {
                     let (mask, at) = s.worn.get(id)?;
+                    // checked on every read, so a refund takes effect at once
+                    let mask = mask & (FREE | s.shop.owned_mask(id));
                     (at.elapsed() < ENTRY_TTL).then(|| format!("{id}:{mask}\n"))
                 })
                 .collect();
             (200, found)
+        }
+        ("GET", "/shop") => (200, lock().shop.listing()),
+        ("GET", "/owned") => {
+            let Some(id) = q.get("id").filter(|i| valid_uuid(i)) else {
+                return (400, "bad id".into());
+            };
+            (200, lock().shop.owned_mask(&id.to_ascii_lowercase()).to_string())
         }
         _ => (404, "not found".into()),
     }
@@ -128,9 +143,40 @@ fn serve(mut stream: TcpStream, store: &Mutex<Store>) -> std::io::Result<()> {
         }
         head.extend_from_slice(&chunk[..n]);
     }
+    let end = head.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0) + 4;
+    let mut rest = head.split_off(end);
     let text = String::from_utf8_lossy(&head);
     let mut words = text.split_whitespace();
-    let (status, body) = route(words.next().unwrap_or(""), words.next().unwrap_or(""), store, ask_mojang);
+    let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+    let (status, body) = if method == "POST" && target == "/stripe" {
+        let header = |name: &str| {
+            text.lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.trim())
+        };
+        let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        if length > MAX_WEBHOOK {
+            (413, "too large".into())
+        } else {
+            while rest.len() < length {
+                let n = stream.read(&mut chunk)?;
+                if n == 0 || started.elapsed() > Duration::from_secs(10) {
+                    return Ok(());
+                }
+                rest.extend_from_slice(&chunk[..n]);
+            }
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let signature = header("stripe-signature").unwrap_or("");
+            let status = match std::str::from_utf8(&rest[..length]) {
+                Ok(json) => store.lock().unwrap_or_else(|e| e.into_inner()).shop.webhook(signature, json, now),
+                Err(_) => 400,
+            };
+            (status, String::new())
+        }
+    } else {
+        route(method, target, store, ask_mojang)
+    };
     write!(
         stream,
         "HTTP/1.1 {status} X\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -142,7 +188,14 @@ fn main() -> std::io::Result<()> {
     let addr = std::env::args().nth(1).unwrap_or_else(|| "127.0.0.1:8787".into());
     let listener = TcpListener::bind(&addr)?;
     println!("listening on {addr}");
-    let store = Arc::new(Mutex::new(Store::default()));
+    // shop.txt and owned.log live next to wherever the server is started
+    let listing = std::fs::read_to_string("shop.txt").unwrap_or_default();
+    let secret = std::env::var("RUSTING_STRIPE_SECRET").unwrap_or_default();
+    if listing.is_empty() || secret.is_empty() {
+        println!("shop is closed: it needs RUSTING_STRIPE_SECRET and a shop.txt like:\n{}", shop::example());
+    }
+    let shop = Shop::new(&listing, secret.trim(), Some("owned.log".into()));
+    let store = Arc::new(Mutex::new(Store { shop, ..Store::default() }));
     let live = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming().flatten() {
         if live.load(Ordering::Relaxed) >= MAX_CONNECTIONS {

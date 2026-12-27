@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /** Loads the Rust core and owns the two buffers it talks through. */
 final class Bridge {
-    static final int INIT = 0, HUD = 1, TICK = 2, MENU = 3, CLICK = 4, OPEN = 5, PEERS = 6, CAPE = 7, FLUSH = 8, INFO = 9, AUTH = 10, SHADERS = 11;
+    static final int INIT = 0, HUD = 1, TICK = 2, MENU = 3, CLICK = 4, OPEN = 5, PEERS = 6, CAPE = 7, FLUSH = 8, INFO = 9, AUTH = 10, SHADERS = 11, SHOP = 12, BEHAVE = 13, CHAT_IN = 14, CHAT_OUT = 15;
 
     final ByteBuffer in = direct(16 * 1024);
     final ByteBuffer out = direct(256 * 1024);
@@ -39,7 +39,9 @@ final class Bridge {
     static void load(Path gameDir) throws IOException {
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch").equals("aarch64") ? "aarch64" : "x86_64";
-        String family = os.contains("win") ? "windows" : os.contains("mac") ? "macos" : "linux";
+        // Android launchers such as Zalith report "Linux" but cannot load desktop libraries
+        boolean android = Files.exists(Path.of("/system/bin/linker64"));
+        String family = android ? "android" : os.contains("win") ? "windows" : os.contains("mac") ? "macos" : "linux";
         String file = System.mapLibraryName("rusting_core");
         String resource = "/natives/" + family + "-" + arch + "/" + file;
 
@@ -50,7 +52,9 @@ final class Bridge {
             }
             library = stream.readAllBytes();
         }
-        Path target = gameDir.resolve("rusting-natives").resolve(file);
+        // shared storage on Android refuses to run code; the app's own cache does not
+        Path home = android ? Path.of(System.getProperty("java.io.tmpdir")) : gameDir;
+        Path target = home.resolve("rusting-natives").resolve(file);
         // never load a file that differs from the one inside our own jar
         if (!Files.exists(target) || !Arrays.equals(Files.readAllBytes(target), library)) {
             Files.createDirectories(target.getParent());

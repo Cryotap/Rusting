@@ -64,7 +64,7 @@ installed until both are off.
   counters, day counter, dusk timer, portal calculator, death marker,
   stopwatch (K), real clock.
 * **Assist:** danger alerts, tool break alert.
-* **Visual:** rust crosshair.
+* **Tweaks:** rust crosshair.
 * **Cosmetics:** orbiting shards, ember aura, iron horns, fireflies, clockwork
   tail.
 * **Ready Check:** entering the Nether or End shows what you forgot.
@@ -73,11 +73,75 @@ installed until both are off.
 * **Rusting Medic:** `rusting medic <version>` explains common crashes. It is
   our own, smaller alternative to Crash Assistant.
 
-## Money
+## Android (Zalith Launcher 2)
 
-Mojang's Usage Guidelines give no permission to sell client mods, including
-unlocking them with bought currency. There is no payment code here. Read the
-guidelines and get Mojang's written permission before selling anything.
+The Actions build produces `RustingClient-<version>-android.mrpack`.
+
+1. In Zalith, sign in with your Microsoft account. Offline accounts are refused.
+2. Download, then Modpack, then Import Modpack, and pick the file.
+3. In Zalith's control editor, add keys for Right Shift (menu), C (zoom),
+   K (stopwatch) and B (bookmark).
+
+Sodium and Iris are left out: they need desktop OpenGL. Custom Rust mods and
+the desktop launcher do not apply on Android.
+
+## Tweaks mods
+
+All off until you switch them on.
+
+* **Performance:** background, menu and away FPS savers; automatic view
+  distance, particles and clouds when the frame rate stays low.
+* **Sound and camera:** mute in background, silent weather, battle music hush,
+  elytra camera, riding camera.
+* **Chat:** word filter (add `"blocked_words": ["..."]` to `rusting.json`), anti
+  repeat spam, hide join and advancement messages, mention sound, shorthand
+  such as `:shrug:`, and a guard for mistyped commands. A guarded message goes through if you send it again.
+
+## Safety mods
+
+On by default.
+
+* Warnings for scam links, account scams, and chat text whose click goes
+  somewhere else or would spend your money.
+* Guards that hold back tokens, email addresses, phone numbers, passwords and
+  your coordinates. Sending the same message again lets it through.
+* Mod file watch: tells you when a jar in `mods/` is new or changed since you
+  approved it. It is a tripwire, not a virus scanner.
+
+These catch common cases only.
+
+## Info mods
+
+XP to next level, XP per hour, held item total, torches, ender pearls, rockets,
+golden apples, elytra flight time, air timer, effect ending alert, moon phase,
+sleep reminder, phantom warning, weather, ore height guide, chunk position,
+biome, bed finder, off hand totem alert, memory use.
+
+## Cosmetic shop
+
+Five cosmetics are paid: top hat, iron mask, scarlet scarf, moth pet and frost
+aura. All are drawn with particles. Capes, cloaks, mods and the older cosmetics
+stay free. Run the sync server behind HTTPS and:
+
+1. In Stripe, make one GBP Payment Link per cosmetic (suggested: £1.49).
+2. Write `shop.txt` next to the server, one line each:
+   `tophat 149 https://buy.stripe.com/xxxx plink_xxxx`
+   (names: tophat, mask, scarf, moth, frost).
+3. Add a webhook to `https://your-server/stripe` for
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `charge.refunded` and `charge.dispute.created`.
+4. Start the server with `RUSTING_STRIPE_SECRET` set to the webhook secret.
+5. Set `sync_url` in `rusting.json`, or ship a default in `state.rs`.
+
+Keep `owned.log`: it is the record of who bought what. Test with Stripe test
+mode first.
+
+Mojang's written cosmetic allowance is in the server section of its Usage
+Guidelines and does not mention clients. Get written permission before taking
+real money.
+
+This is not an official Minecraft product. It is not approved by or associated
+with Mojang or Microsoft.
 
 ## Server rules
 
