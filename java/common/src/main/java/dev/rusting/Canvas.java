@@ -1,0 +1,17 @@
+package dev.rusting;
+
+/** The few things each game version has to know how to do. */
+public interface Canvas {
+    default void rect(int x, int y, int w, int h, int argb) {}
+
+    default void gradient(int x, int y, int w, int h, int top, int bottom) {}
+
+    default void text(int x, int y, int argb, boolean centered, String text) {}
+
+    /** Draw the worn armour piece, slot 0 being the helmet. */
+    default void item(int slot, int x, int y) {}
+
+    default void particle(double x, double y, double z, int rgb, float scale) {}
+
+    default void action(int code) {}
+}

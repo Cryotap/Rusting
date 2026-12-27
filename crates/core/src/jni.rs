@@ -1,0 +1,241 @@
+//! The single native entry point behind `dev.rusting.Bridge`.
+//!
+//! Using direct byte buffers means we need exactly two JNI functions, so there
+//! is no binding crate here.
+
+use crate::hud::{Frame, Hud};
+use crate::menu::{Menu, Page, Screen};
+use crate::modules as m;
+use crate::plugin::{self, ModState, Plugin};
+use crate::replay::{self, Recorder, Sample};
+use crate::state::Config;
+use crate::wire::{Reader, Writer};
+use crate::cosmetics;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+pub const INIT: i32 = 0;
+pub const HUD: i32 = 1;
+pub const TICK: i32 = 2;
+pub const MENU: i32 = 3;
+pub const CLICK: i32 = 4;
+pub const OPEN: i32 = 5;
+pub const PEERS: i32 = 6;
+pub const CAPE: i32 = 7;
+pub const FLUSH: i32 = 8;
+pub const INFO: i32 = 9;
+pub const AUTH: i32 = 10;
+pub const SHADERS: i32 = 11;
+
+/// Value of `AUTH` once Mojang has accepted the session.
+pub const SIGNED_IN: u8 = 1;
+
+struct Client {
+    dir: PathBuf,
+    cfg: Config,
+    hud: Hud,
+    menu: Menu,
+    plugins: Vec<Plugin>,
+    peers: HashMap<[u8; 16], u16>,
+    recorder: Option<Recorder>,
+    ghost: Option<Vec<Vec<Sample>>>,
+    ghost_at: usize,
+    tick: u64,
+    auth: u8,
+}
+
+static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
+
+impl Client {
+    fn new(dir: PathBuf) -> Client {
+        Client {
+            cfg: Config::load(&dir),
+            plugins: plugin::load_all(&dir.join("rust-mods")),
+            dir,
+            hud: Hud::default(),
+            menu: Menu::default(),
+            peers: HashMap::new(),
+            recorder: None,
+            ghost: None,
+            ghost_at: 0,
+            tick: 0,
+            auth: 0,
+        }
+    }
+
+    fn finish_recording(&mut self) {
+        let Some(rec) = self.recorder.take().filter(|r| !r.is_empty()) else {
+            return;
+        };
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let dir = self.dir.join("replays");
+        // "latest" is what playback reads; the stamped copy is the archive
+        let _ = rec.save(&dir.join(format!("{stamp}.rrp")));
+        let _ = rec.save(&dir.join("latest.rrp"));
+    }
+
+    fn on_tick(&mut self, r: &mut Reader, out: &mut Writer) -> Option<()> {
+        self.tick += 1;
+        let third_person = r.u8()? != 0;
+        let count = r.u8()?;
+        let mut samples = Vec::new();
+        for i in 0..count {
+            let id = r.id()?;
+            let pos = [r.f64()?, r.f64()?, r.f64()?];
+            let yaw = r.f32()?;
+            samples.push(Sample { id, pos });
+            // entry 0 is always the local player
+            let worn = if i == 0 {
+                if third_person { cosmetics::mask(&self.cfg.on) } else { 0 }
+            } else {
+                *self.peers.get(&id).unwrap_or(&0)
+            };
+            cosmetics::emit(worn, pos, yaw, self.tick, out);
+        }
+
+        if self.cfg.on[m::RECORD] {
+            self.recorder.get_or_insert_with(Recorder::default).push(&samples);
+        } else {
+            self.finish_recording();
+        }
+
+        if self.cfg.on[m::PLAYBACK] {
+            if self.ghost.is_none() {
+                self.ghost = Some(replay::load(&self.dir.join("replays/latest.rrp")).unwrap_or_default());
+                self.ghost_at = 0;
+            }
+            if let Some(ticks) = self.ghost.as_ref().filter(|t| !t.is_empty()) {
+                if self.tick % 2 == 0 {
+                    for s in &ticks[self.ghost_at % ticks.len()] {
+                        for up in [0.2, 1.0, 1.7] {
+                            out.particle([s.pos[0], s.pos[1] + up, s.pos[2]], 0x9fd8e0, 0.7);
+                        }
+                    }
+                }
+                self.ghost_at += 1;
+            }
+        } else {
+            self.ghost = None;
+        }
+        Some(())
+    }
+
+    fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
+        // nothing works until the account has been checked
+        if self.auth != SIGNED_IN && matches!(op, HUD | TICK | CAPE | INFO) {
+            return Some(());
+        }
+        match op {
+            AUTH => self.auth = r.u8()?,
+            SHADERS => self.menu.shaders = r.u8()?,
+            HUD => {
+                let f = Frame::read(r)?;
+                let state = ModState { x: f.pos[0], y: f.pos[1], z: f.pos[2], yaw: f.yaw, fps: f.fps };
+                let extra: Vec<String> = self.plugins.iter().filter_map(|p| p.line(&state)).collect();
+                self.hud.draw(&self.cfg.on, &f, &extra, out);
+            }
+            TICK => self.on_tick(r, out)?,
+            MENU => {
+                let (w, h, mx, my) = (r.i32()?, r.i32()?, r.i32()?, r.i32()?);
+                let ms = r.u64()?;
+                let in_world = r.u8()? != 0;
+                let screen = Screen { w, h, mouse: (mx, my), ms, in_world };
+                self.menu.draw(&self.cfg, self.auth, screen, out);
+            }
+            CLICK => {
+                let (x, y) = (r.i32()?, r.i32()?);
+                let in_world = r.u8()? != 0;
+                let (action, changed) = self.menu.click(&mut self.cfg, x, y, in_world);
+                if changed {
+                    let _ = self.cfg.save();
+                }
+                if let Some(a) = action {
+                    out.action(a);
+                }
+            }
+            OPEN => self.menu.page = if r.u8()? == 0 { Page::Title } else { Page::Settings },
+            PEERS => {
+                self.peers.clear();
+                for _ in 0..r.u8()? {
+                    let id = r.id()?;
+                    self.peers.insert(id, r.u16()?);
+                }
+            }
+            CAPE => out.raw(&[&cosmetics::cape_texture()]),
+            FLUSH => {
+                self.finish_recording();
+                self.ghost = None;
+                let chronicle = &mut self.hud.extras.chronicle;
+                // a full or read-only disk loses the diary entry, nothing else
+                let _ = chronicle.save(&self.dir.join("chronicle"));
+                self.hud.extras.leave_world();
+            }
+            INFO => {
+                // flags Java needs, then the sync server address
+                out.raw(&[&[
+                    u8::from(self.cfg.on[m::CAPE]),
+                    u8::from(self.cfg.on[m::SKIN]),
+                    u8::from(self.cfg.on[m::ZOOM]),
+                    u8::from(self.cfg.on[m::NOHURT]),
+                ]]);
+                out.raw(&[&cosmetics::mask(&self.cfg.on).to_le_bytes()]);
+                out.raw(&[self.cfg.sync_url.as_bytes()]);
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+/// Safe front door, shared by JNI and the tests.
+pub fn dispatch(op: i32, input: &[u8], output: &mut [u8]) -> i32 {
+    let run = std::panic::AssertUnwindSafe(|| {
+        let mut guard = CLIENT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut r = Reader::new(input);
+        let mut out = Writer::new(output);
+        if op == INIT {
+            *guard = Some(Client::new(PathBuf::from(r.str()?)));
+        } else {
+            guard.as_mut()?.handle(op, &mut r, &mut out)?;
+        }
+        Some(out.len() as i32)
+    });
+    std::panic::catch_unwind(run).ok().flatten().unwrap_or(-1)
+}
+
+type Env = *const *const *const c_void;
+type Address = unsafe extern "system" fn(Env, *mut c_void) -> *mut u8;
+type Capacity = unsafe extern "system" fn(Env, *mut c_void) -> i64;
+
+// slots in the JNI function table, fixed by the specification
+const GET_DIRECT_BUFFER_ADDRESS: usize = 230;
+const GET_DIRECT_BUFFER_CAPACITY: usize = 231;
+
+/// # Safety
+/// Only the JVM calls this, with a valid environment and two direct buffers.
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_rusting_Bridge_call(
+    env: Env,
+    _class: *mut c_void,
+    op: i32,
+    input: *mut c_void,
+    input_len: i32,
+    output: *mut c_void,
+) -> i32 {
+    let table = *env;
+    let address: Address = std::mem::transmute(*table.add(GET_DIRECT_BUFFER_ADDRESS));
+    let capacity: Capacity = std::mem::transmute(*table.add(GET_DIRECT_BUFFER_CAPACITY));
+
+    let (src, dst) = (address(env, input), address(env, output));
+    let (src_cap, dst_cap) = (capacity(env, input), capacity(env, output));
+    if src.is_null() || dst.is_null() || input_len < 0 || i64::from(input_len) > src_cap || dst_cap < 0 {
+        return -1;
+    }
+    let input = std::slice::from_raw_parts(src, input_len as usize);
+    let output = std::slice::from_raw_parts_mut(dst, dst_cap as usize);
+    dispatch(op, input, output)
+}

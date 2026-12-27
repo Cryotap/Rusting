@@ -1,0 +1,142 @@
+mod medic;
+mod mods;
+mod net;
+mod profile;
+
+use rusting_core::state::Config;
+use rusting_core::{hash, replay, thirdparty};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const HELP: &str = "Rusting Client
+
+  rusting install <version>              set up a profile in the Minecraft Launcher
+  rusting apply <version>                download / remove mods to match your toggles
+  rusting list <version>                 show third-party mods and their state
+  rusting enable <version> <mod>         turn a third-party mod on
+  rusting disable <version> <mod>        turn a third-party mod off
+  rusting trust <version> <mod-file>     allow a custom Rust mod
+  rusting replay <file.rrp> <map.svg>    draw the paths in a ghost replay
+  rusting medic <version>                explain the last crash
+
+Versions: 1.21.1 to 1.21.11, and 26.1 to 26.4.x";
+
+fn instance(mc: &str) -> Result<PathBuf, String> {
+    if !profile::valid_version(mc) {
+        return Err(format!("unsupported version {mc}"));
+    }
+    Ok(profile::home()?.join(".rusting").join(mc))
+}
+
+/// The jar is shipped next to the launcher, one per supported game version.
+fn client_jar(mc: &str, into: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // one build covers every 26.4.x patch
+    let build = if mc.starts_with("26.4") { "26.4" } else { mc };
+    let name = format!("rusting-{build}.jar");
+    let source = exe.parent().map(|p| p.join(&name)).filter(|p| p.is_file());
+    let mods = into.join("mods");
+    std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
+    match source {
+        Some(src) => std::fs::copy(src, mods.join(name)).map(drop).map_err(|e| e.to_string()),
+        None => {
+            println!("note: no {name} next to the launcher, so this profile gets the mods");
+            println!("      without the Rusting menu, HUD and cosmetics.");
+            Ok(())
+        }
+    }
+}
+
+fn set(mc: &str, slug: &str, on: bool) -> Result<(), String> {
+    let m = thirdparty::ALL
+        .iter()
+        .find(|m| m.slug == slug && !m.library)
+        .ok_or("unknown mod; see 'rusting list'")?;
+    let dir = instance(mc)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut cfg = Config::load(&dir);
+    cfg.mods.insert(slug.into(), on);
+    cfg.save().map_err(|e| e.to_string())?;
+    if on {
+        m.warning.iter().for_each(|w| println!("\x1b[31mWARNING: {w}\x1b[0m"));
+    }
+    println!("saved; run 'rusting apply {mc}' to update the files");
+    Ok(())
+}
+
+fn list(mc: &str) -> Result<(), String> {
+    let cfg = Config::load(&instance(mc)?);
+    for m in thirdparty::ALL.iter().filter(|m| !m.library) {
+        let state = if cfg.mods[m.slug] { "on " } else { "off" };
+        println!("{state}  {:<20} {}", m.slug, m.name);
+        if !m.warning.is_empty() {
+            println!("     \x1b[31m{}\x1b[0m", m.warning.join(" "));
+        }
+    }
+    Ok(())
+}
+
+fn trust(mc: &str, file: &str) -> Result<(), String> {
+    let src = Path::new(file);
+    let ext = std::env::consts::DLL_EXTENSION;
+    if src.extension().is_none_or(|e| e != ext) {
+        return Err(format!("expected a .{ext} file"));
+    }
+    let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
+    let name = src.file_name().ok_or("no file name")?;
+    let dir = instance(mc)?.join("rust-mods");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    println!("A Rust mod can do anything your user account can. Only continue if you");
+    println!("built it yourself or trust whoever did. Type 'yes' to allow it:");
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    if answer.trim() != "yes" {
+        return Err("not added".into());
+    }
+    std::fs::write(dir.join(name), &bytes).map_err(|e| e.to_string())?;
+    let list = dir.join("trusted.txt");
+    let mut text = std::fs::read_to_string(&list).unwrap_or_default();
+    text.push_str(&format!("{} {}\n", hash::sha256(&bytes), name.to_string_lossy()));
+    std::fs::write(list, text).map_err(|e| e.to_string())
+}
+
+fn run(args: &[&str]) -> Result<(), String> {
+    match args {
+        ["install", mc] => {
+            let dir = instance(mc)?;
+            client_jar(mc, &dir)?;
+            mods::sync(&dir, mc)?;
+            profile::add(mc, &dir)?;
+            println!("Done. Pick 'Rusting {mc}' in the Minecraft Launcher.");
+            Ok(())
+        }
+        ["apply", mc] => mods::sync(&instance(mc)?, mc),
+        ["list", mc] => list(mc),
+        ["enable", mc, slug] => set(mc, slug, true),
+        ["disable", mc, slug] => set(mc, slug, false),
+        ["trust", mc, file] => trust(mc, file),
+        ["medic", mc] => medic::report(&instance(mc)?),
+        ["replay", file, out] => {
+            let ticks = replay::load(Path::new(file)).ok_or("not a readable replay")?;
+            std::fs::write(out, replay::to_svg(&ticks)).map_err(|e| e.to_string())?;
+            println!("{} seconds drawn to {out}", ticks.len() / 20);
+            Ok(())
+        }
+        _ => {
+            println!("{HELP}");
+            Ok(())
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

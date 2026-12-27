@@ -1,0 +1,125 @@
+import dev.rusting.Canvas;
+import dev.rusting.Client;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import javax.imageio.ImageIO;
+
+/** Drives the real native library through the real Java bridge, without Minecraft. */
+public class Smoke {
+    static final int W = 427, H = 240, SCALE = 3;
+
+    static final class Picture implements Canvas {
+        final BufferedImage image = new BufferedImage(W * SCALE, H * SCALE, BufferedImage.TYPE_INT_RGB);
+        final Graphics2D g = image.createGraphics();
+        int drawn;
+
+        Picture() {
+            g.scale(SCALE, SCALE);
+            g.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 9));
+        }
+
+        public void rect(int x, int y, int w, int h, int argb) {
+            g.setColor(new Color(argb, true));
+            g.fillRect(x, y, w, h);
+            drawn++;
+        }
+
+        public void gradient(int x, int y, int w, int h, int top, int bottom) {
+            g.setPaint(new GradientPaint(x, y, new Color(top, true), x, y + h, new Color(bottom, true)));
+            g.fillRect(x, y, w, h);
+        }
+
+        public void text(int x, int y, int argb, boolean centered, String text) {
+            g.setColor(new Color(argb, true));
+            g.drawString(text, centered ? x - g.getFontMetrics().stringWidth(text) / 2 : x, y + 8);
+        }
+    }
+
+    static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+        System.out.println("ok   " + what);
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path dir = Files.createTempDirectory("rusting");
+        Client client = Client.start(dir);
+
+        Picture checking = new Picture();
+        client.menu(W, H, 0, 0, false, checking);
+        ImageIO.write(checking.image, "png", new File(args[0], "signin.png"));
+        Client.Hud sample = new Client.Hud(W, H, 240, 23, 10.5, 64, -3, 90, 6000, 1,
+                new int[] {5, 0, 0, 0}, new int[] {100, 0, 0, 0}, 5, List.of(new Client.Effect("Speed", 90, 1)),
+                new Client.Vitals(4, 20, 5, 300, 300, 0, 11, 3, 100, 1, 8, 4, 12, false));
+        Picture locked = new Picture();
+        client.hud(sample, locked);
+        check(locked.drawn == 0, "nothing works before sign-in");
+
+        client.checkAccount(false, id -> { throw new Exception("bad session"); });
+        Thread.sleep(200);
+        client.checkAccount(false, id -> {});
+        check(client.refused(), "bad session is refused");
+        // press "try again", then succeed
+        client.menu(W, H, 0, 0, false, new Picture());
+        client.click(W / 2 - 12, Math.max(H / 2 - 68, 10) + 90, false, new Canvas() {});
+        client.checkAccount(false, id -> {});
+        Thread.sleep(200);
+        client.checkAccount(false, id -> {});
+        check(!client.refused(), "genuine session unlocks");
+
+        Picture title = new Picture();
+        client.menu(W, H, W / 2, 110, false, title);
+        check(title.drawn > 100, "title screen draws");
+        ImageIO.write(title.image, "png", new File(args[0], "title.png"));
+
+        int[] action = {0};
+        Canvas capture = new Canvas() {
+            public void action(int code) {
+                action[0] = code;
+            }
+        };
+        client.click(W / 2, Math.max(H / 2 - 68, 10) + 54, false, capture);
+        check(action[0] == Client.ACTION_SINGLEPLAYER, "singleplayer button");
+
+        client.openSettings(true);
+        client.menu(W, H, 0, 0, false, new Picture());
+        // six centred tabs; the last one is the Java mod list
+        client.click(W / 2 + 120, 16, false, capture);
+        Picture mods = new Picture();
+        client.menu(W, H, 0, 0, false, mods);
+        ImageIO.write(mods.image, "png", new File(args[0], "mods.png"));
+
+        Picture hud = new Picture();
+        client.hud(sample, hud);
+        check(hud.drawn > 0, "hud draws");
+
+        List<Client.Actor> me = List.of(new Client.Actor(UUID.randomUUID(), 0, 64, 0, 0));
+        client.tick(true, me, "Steve", id -> {}, new Canvas() {});
+        client.hud(new Client.Hud(W, H, 240, 23, 10.5, 64, -3, 90, 13000, 0, new int[4], new int[4], 0, List.of(),
+                new Client.Vitals(0, 20, 20, 300, 300, 1, 11, 0, 0, 0, 0, 30, 0, false)), new Picture());
+        Picture ready = new Picture();
+        client.hud(sample, new Picture());
+        client.hud(new Client.Hud(W, H, 240, 23, 2, 64, 1, 90, 13000, 0, new int[4], new int[4], 0, List.of(),
+                new Client.Vitals(18, 20, 20, 300, 300, 1, 11, 0, 0, 1, 0, 30, 9, true)), ready);
+        ImageIO.write(ready.image, "png", new File(args[0], "ready.png"));
+        client.flush();
+        check(Files.list(dir.resolve("chronicle")).findAny().isPresent(), "chronicle written");
+        client.openSettings(true);
+        client.menu(W, H, 0, 0, false, new Picture());
+        client.click(W / 2 - 150, 36, false, capture);
+        check(Files.exists(dir.resolve("rusting.json")), "toggle saved without restart");
+        check(client.capeTexture().length == 64 * 32 * 4, "cape texture");
+
+        long start = System.nanoTime();
+        for (int i = 0; i < 2000; i++) client.menu(W, H, 0, 0, false, new Canvas() {});
+        System.out.printf("menu frame: %.3f ms%n", (System.nanoTime() - start) / 2000 / 1e6);
+    }
+}

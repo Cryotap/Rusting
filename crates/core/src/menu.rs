@@ -1,0 +1,331 @@
+//! Title, sign-in and settings screens, laid out in GUI pixels.
+
+use crate::jni::SIGNED_IN;
+use crate::modules::{self, Tab};
+use crate::state::Config;
+use crate::thirdparty;
+use crate::wire::Writer;
+
+const INK: u32 = 0xfff4_efea;
+const MUTED: u32 = 0xff9c_9089;
+const FAINT: u32 = 0xff62_5853;
+const RUST: u32 = 0xffe0_7a3f;
+const WARN: u32 = 0xffff_6464;
+const GLASS: u32 = 0x14ff_ffff;
+const GLASS_HOT: u32 = 0x2aff_ffff;
+
+pub const OPEN_SINGLEPLAYER: u8 = 1;
+pub const OPEN_MULTIPLAYER: u8 = 2;
+pub const OPEN_OPTIONS: u8 = 3;
+pub const QUIT: u8 = 4;
+pub const CLOSE: u8 = 5;
+pub const RETRY_SIGN_IN: u8 = 6;
+pub const TOGGLE_SHADERS: u8 = 7;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
+    Title,
+    Settings,
+}
+
+pub struct Screen {
+    pub w: i32,
+    pub h: i32,
+    pub mouse: (i32, i32),
+    pub ms: u64,
+    pub in_world: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Own(Tab),
+    Mods,
+}
+
+#[derive(Clone, Copy)]
+enum Hit {
+    Action(u8),
+    Settings(Section),
+    Home,
+    Module(usize),
+    Extern(usize),
+}
+
+struct Button {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    hit: Hit,
+}
+
+/// 9x9 bitmaps, one row per entry, high bit on the left.
+type Icon = [u16; 9];
+const GRID: Icon = [0, 0x0ee, 0x0ee, 0x0ee, 0, 0x0ee, 0x0ee, 0x0ee, 0];
+const HAT: Icon = [0, 0x07c, 0x07c, 0x07c, 0x07c, 0x07c, 0x1ff, 0, 0];
+const PLAY: Icon = [0x040, 0x060, 0x070, 0x078, 0x07c, 0x078, 0x070, 0x060, 0x040];
+const GEAR: Icon = [0x010, 0x0ba, 0x07c, 0x0c6, 0x1c7, 0x0c6, 0x07c, 0x0ba, 0x010];
+const POWER: Icon = [0x010, 0x010, 0x054, 0x092, 0x111, 0x101, 0x082, 0x044, 0x038];
+const BACK: Icon = [0, 0x020, 0x040, 0x080, 0x1ff, 0x080, 0x040, 0x020, 0];
+const RETRY: Icon = [0, 0x07a, 0x086, 0x10e, 0x100, 0x101, 0x082, 0x07c, 0];
+
+pub struct Menu {
+    pub page: Page,
+    /// 0 off, 1 on, 2 Iris not installed
+    pub shaders: u8,
+    section: Section,
+    buttons: Vec<Button>,
+}
+
+impl Default for Menu {
+    fn default() -> Self {
+        Menu { page: Page::Title, shaders: 2, section: Section::Own(Tab::Hud), buttons: Vec::new() }
+    }
+}
+
+/// Rectangle with the corner pixels knocked off.
+fn pill(out: &mut Writer, x: i32, y: i32, w: i32, h: i32, argb: u32) {
+    out.rect(x + 2, y, w - 4, 1, argb);
+    out.rect(x + 1, y + 1, w - 2, 1, argb);
+    out.rect(x, y + 2, w, h - 4, argb);
+    out.rect(x + 1, y + h - 2, w - 2, 1, argb);
+    out.rect(x + 2, y + h - 1, w - 4, 1, argb);
+}
+
+fn icon(out: &mut Writer, shape: &Icon, x: i32, y: i32, argb: u32) {
+    for (row, bits) in shape.iter().enumerate() {
+        for col in 0..9 {
+            if bits & (0x100 >> col) != 0 {
+                out.rect(x + col, y + row as i32, 1, 1, argb);
+            }
+        }
+    }
+}
+
+impl Menu {
+    pub fn draw(&mut self, cfg: &Config, auth: u8, s: Screen, out: &mut Writer) {
+        self.buttons.clear();
+        if s.in_world {
+            out.rect(0, 0, s.w, s.h, 0xd80c_0a09);
+        } else {
+            background(s.w, s.h, s.ms, out);
+        }
+        if auth != SIGNED_IN {
+            self.sign_in(auth, &s, out);
+        } else if self.page == Page::Title {
+            self.title(&s, out);
+        } else {
+            self.settings(cfg, &s, out);
+        }
+    }
+
+    /// Records the clickable area and says whether the mouse is over it.
+    fn area(&mut self, mouse: (i32, i32), x: i32, y: i32, w: i32, h: i32, hit: Hit) -> bool {
+        self.buttons.push(Button { x, y, w, h, hit });
+        mouse.0 >= x && mouse.0 < x + w && mouse.1 >= y && mouse.1 < y + h
+    }
+
+    fn text_button(&mut self, out: &mut Writer, s: &Screen, y: i32, label: &str, hit: Hit) {
+        let x = s.w / 2 - 56;
+        let hot = self.area(s.mouse, x, y, 112, 18, hit);
+        pill(out, x, y, 112, 18, if hot { GLASS_HOT } else { GLASS });
+        if hot {
+            out.rect(x + 46, y + 16, 20, 1, RUST);
+        }
+        out.text(s.w / 2, y + 5, if hot { INK } else { 0xffd2_c9c2 }, true, label);
+    }
+
+    /// A row of small round buttons; the name appears under the hovered one.
+    fn icon_row(&mut self, out: &mut Writer, s: &Screen, y: i32, items: &[(&Icon, &str, Hit)]) {
+        let step = 24;
+        let left = s.w / 2 - (items.len() as i32 * step - 6) / 2;
+        for (i, (shape, label, hit)) in items.iter().enumerate() {
+            let x = left + i as i32 * step;
+            let hot = self.area(s.mouse, x, y, 18, 18, *hit);
+            pill(out, x, y, 18, 18, if hot { GLASS_HOT } else { GLASS });
+            icon(out, shape, x + 5, y + 5, if hot { RUST } else { MUTED });
+            if hot {
+                out.text(x + 9, y + 23, MUTED, true, label);
+            }
+        }
+    }
+
+    fn title(&mut self, s: &Screen, out: &mut Writer) {
+        let top = (s.h / 2 - 68).max(10);
+        wordmark(s.w / 2, top, out);
+        self.text_button(out, s, top + 46, "Singleplayer", Hit::Action(OPEN_SINGLEPLAYER));
+        self.text_button(out, s, top + 68, "Multiplayer", Hit::Action(OPEN_MULTIPLAYER));
+        self.icon_row(out, s, top + 96, &[
+            (&GRID, "Mods", Hit::Settings(Section::Own(Tab::Hud))),
+            (&HAT, "Cosmetics", Hit::Settings(Section::Own(Tab::Cosmetics))),
+            (&PLAY, "Replay", Hit::Settings(Section::Own(Tab::Replay))),
+            (&GEAR, "Options", Hit::Action(OPEN_OPTIONS)),
+            (&POWER, "Quit", Hit::Action(QUIT)),
+        ]);
+        out.text(s.w / 2, s.h - 11, FAINT, true, "Not affiliated with Mojang or Microsoft");
+    }
+
+    fn sign_in(&mut self, auth: u8, s: &Screen, out: &mut Writer) {
+        let top = (s.h / 2 - 68).max(10);
+        wordmark(s.w / 2, top, out);
+        if auth == 0 {
+            out.text(s.w / 2, top + 56, MUTED, true, "Checking your Minecraft account...");
+            self.icon_row(out, s, top + 82, &[(&POWER, "Quit", Hit::Action(QUIT))]);
+        } else {
+            out.text(s.w / 2, top + 50, INK, true, "Official account required");
+            out.text(s.w / 2, top + 63, MUTED, true, "Sign in through the Minecraft Launcher");
+            self.icon_row(out, s, top + 82, &[
+                (&RETRY, "Try again", Hit::Action(RETRY_SIGN_IN)),
+                (&POWER, "Quit", Hit::Action(QUIT)),
+            ]);
+        }
+    }
+
+    fn settings(&mut self, cfg: &Config, s: &Screen, out: &mut Writer) {
+        let column = ((s.w - 40) / 2).min(160);
+        let left = s.w / 2 - column - 6;
+
+        let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
+        pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+        icon(out, &BACK, 13, 13, if hot { RUST } else { MUTED });
+
+        let tabs = [("HUD", Section::Own(Tab::Hud)), ("Assist", Section::Own(Tab::Assist)), ("Visual", Section::Own(Tab::Visual)),
+                    ("Cosmetics", Section::Own(Tab::Cosmetics)), ("Replay", Section::Own(Tab::Replay)),
+                    ("Mods", Section::Mods)];
+        let widths = tabs.map(|(label, _)| label.len() as i32 * 6 + 12);
+        let mut x = s.w / 2 - widths.iter().sum::<i32>() / 2;
+        for ((label, section), width) in tabs.into_iter().zip(widths) {
+            let hot = self.area(s.mouse, x, 10, width, 16, Hit::Settings(section));
+            let active = self.section == section;
+            out.text(x + width / 2, 13, if hot || active { INK } else { MUTED }, true, label);
+            if active {
+                out.rect(x + 6, 24, width - 12, 1, RUST);
+            }
+            x += width;
+        }
+
+        let mut rows: Vec<(Hit, &str, bool, &[&str])> = match self.section {
+            Section::Own(tab) => modules::ALL
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.tab == tab)
+                .map(|(i, m)| (Hit::Module(i), m.name, cfg.on[i], m.warning))
+                .collect(),
+            Section::Mods => thirdparty::ALL
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| !m.library)
+                .map(|(i, m)| (Hit::Extern(i), m.name, cfg.mods[m.slug], m.warning))
+                .collect(),
+        };
+        if self.section == Section::Own(Tab::Visual) && self.shaders < 2 {
+            rows.insert(0, (Hit::Action(TOGGLE_SHADERS), "Shaders", self.shaders == 1, &[]));
+        }
+
+        let mut y = [36, 36];
+        for (hit, name, on, warning) in rows {
+            // fill whichever column is shorter so the tall rows spread out
+            let col = usize::from(y[1] < y[0]);
+            let x = left + col as i32 * (column + 12);
+            let height = if warning.is_empty() { 15 } else { 33 };
+            if self.area(s.mouse, x, y[col], column, height, hit) {
+                pill(out, x, y[col], column, height, GLASS);
+            }
+            out.text(x + 5, y[col] + 4, if on { INK } else { MUTED }, false, name);
+            let sx = x + column - 21;
+            pill(out, sx, y[col] + 3, 16, 8, if on { RUST } else { 0xff3d_3531 });
+            out.rect(sx + if on { 9 } else { 2 }, y[col] + 5, 5, 4, INK);
+            for (i, line) in warning.iter().enumerate() {
+                out.text(x + 5, y[col] + 14 + i as i32 * 9, WARN, false, line);
+            }
+            y[col] += height + 1;
+        }
+
+        if self.section == Section::Mods {
+            out.text(s.w / 2, s.h - 12, FAINT, true, "These are Java mods: changes apply after a restart");
+        }
+    }
+
+    /// Returns an action for Java to carry out, and whether settings changed.
+    pub fn click(&mut self, cfg: &mut Config, x: i32, y: i32, in_world: bool) -> (Option<u8>, bool) {
+        let hit = self
+            .buttons
+            .iter()
+            .rev()
+            .find(|b| x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h)
+            .map(|b| b.hit);
+        // stale rectangles must not be clickable after a page change
+        if hit.is_some() {
+            self.buttons.clear();
+        }
+        match hit {
+            Some(Hit::Action(a)) => (Some(a), false),
+            Some(Hit::Settings(s)) => {
+                self.page = Page::Settings;
+                self.section = s;
+                (None, false)
+            }
+            Some(Hit::Home) if in_world => (Some(CLOSE), false),
+            Some(Hit::Home) => {
+                self.page = Page::Title;
+                (None, false)
+            }
+            Some(Hit::Module(i)) => {
+                cfg.on[i] = !cfg.on[i];
+                (None, true)
+            }
+            Some(Hit::Extern(i)) => {
+                let v = cfg.mods.entry(thirdparty::ALL[i].slug.to_string()).or_default();
+                *v = !*v;
+                (None, true)
+            }
+            None => (None, false),
+        }
+    }
+}
+
+/// Dark gradient, a warm glow along the floor and a few slow embers. A pure
+/// function of the clock, so there is no particle state to keep.
+fn background(w: i32, h: i32, ms: u64, out: &mut Writer) {
+    out.gradient(0, 0, w, h, 0xff0e_0c0c, 0xff17_110f);
+    let t = ms as f64 / 1000.0;
+    let breathe = ((t * 0.5).sin() * 8.0) as i32;
+    out.gradient(0, h / 2 - breathe, w, h / 2 + breathe, 0x00e0_7a3f, 0x38e0_7a3f);
+
+    for i in 0..34u64 {
+        let seed = (i + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let speed = 3.0 + (seed >> 8 & 7) as f64;
+        let x = (seed >> 20 & 0xfff) as f64 / 4095.0 * w as f64 + (t * 0.4 + i as f64).sin() * 5.0;
+        let y = h as f64 - ((seed >> 40 & 0xfff) as f64 / 4095.0 * h as f64 + t * speed) % h as f64;
+        let alpha = (110.0 * (y / h as f64)) as u32;
+        out.rect(x as i32, y as i32, 1, 1, alpha << 24 | 0xff_a366);
+    }
+}
+
+/// Small lettering of our own, with the subtitle spaced underneath.
+fn wordmark(cx: i32, y: i32, out: &mut Writer) {
+    const GLYPHS: [[u8; 7]; 7] = [
+        [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11], // R
+        [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e], // U
+        [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e], // S
+        [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04], // T
+        [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f], // I
+        [0x11, 0x19, 0x19, 0x15, 0x13, 0x13, 0x11], // N
+        [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f], // G
+    ];
+    const PX: i32 = 3;
+    let mut x = cx - (7 * 5 + 6 * 2) * PX / 2;
+    for glyph in GLYPHS {
+        for (row, bits) in glyph.iter().enumerate() {
+            for col in 0..5 {
+                if bits & (0x10 >> col) != 0 {
+                    out.rect(x + col * PX, y + row as i32 * PX, PX, PX, INK);
+                }
+            }
+        }
+        x += 7 * PX;
+    }
+    out.rect(cx - 36, y + 29, 8, 1, RUST);
+    out.text(cx, y + 26, RUST, true, "CLIENT");
+    out.rect(cx + 28, y + 29, 8, 1, RUST);
+}

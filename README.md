@@ -1,0 +1,129 @@
+# Rusting Client
+
+A Fabric-based Minecraft client. The logic (menu, HUD, cosmetics, replays,
+settings, installer) is Rust; Java is only the thin layer that has to touch
+Minecraft classes.
+
+Not an official Minecraft product. Not approved by or associated with Mojang or
+Microsoft.
+
+## What works where
+
+| Part | 1.21.1 | 26.4.x | 1.21.2 - 1.21.11, 26.1 - 26.3 |
+|---|---|---|---|
+| Launcher installs the third-party mods | yes | yes | yes |
+| Rusting menu, HUD, cosmetics, ghost replay | yes | yes | not yet |
+| Zoom and hurt shake (untested in game) | yes | yes | no |
+| Textured cloak and local skin.png | yes | not yet | no |
+
+A third-party mod is only installed if its author has published a Fabric build
+for your version. The launcher lists anything it had to skip.
+
+The Java adapters compile in GitHub Actions and have **not been run inside the
+game yet**. Treat the first build as a beta.
+
+## Build
+
+Push to GitHub and open the Actions tab. You get:
+
+* `launcher-<os>`: the `rusting` program
+* `jar-mc1_21_1`, `jar-mc26_4`: `rusting-1.21.1.jar`, `rusting-26.4.jar`
+
+Put the launcher and the jars in one folder, open the official Minecraft
+Launcher once, close it, then:
+
+    rusting install 1.21.1
+
+Pick "Rusting 1.21.1" in the Minecraft Launcher. Needs `curl`, which ships with
+Windows 10+, macOS and most Linux distributions. On Linux and macOS, run
+`chmod +x rusting` first.
+
+CI builds for Linux x86_64, Windows x86_64 and Apple Silicon Macs.
+
+## Signing in
+
+You need an official Minecraft account. At each start the client asks Mojang to
+confirm the session; until it does, the menu is locked and every feature is
+off. There is no offline play. This stops cracked and demo accounts, but the
+client is open source, so someone determined could build a copy without it.
+
+## In game
+
+Right Shift opens the menu, also mid-game. Rusting features (HUD, armour,
+effect timers, saturation, zoom, hurt shake, shaders, cosmetics, replay) switch
+on and off immediately.
+Third-party mods are Java jars that Fabric cannot unload: change the toggle,
+close the game, run `rusting apply <version>`.
+
+A mod that another enabled mod depends on (Sodium for Iris, for example) stays
+installed until both are off.
+
+## The newer mods
+
+* **HUD:** speedometer, odometer, health numbers, totem, arrow and free-slot
+  counters, day counter, dusk timer, portal calculator, death marker,
+  stopwatch (K), real clock.
+* **Assist:** danger alerts, tool break alert.
+* **Visual:** rust crosshair.
+* **Cosmetics:** orbiting shards, ember aura, iron horns, fireflies, clockwork
+  tail.
+* **Ready Check:** entering the Nether or End shows what you forgot.
+* **Chronicle:** a diary of each session (distance, deaths, close calls,
+  bookmarks with B) in the instance's `chronicle/` folder.
+* **Rusting Medic:** `rusting medic <version>` explains common crashes. It is
+  our own, smaller alternative to Crash Assistant.
+
+## Money
+
+Mojang's Usage Guidelines give no permission to sell client mods, including
+unlocking them with bought currency. There is no payment code here. Read the
+guidelines and get Mojang's written permission before selling anything.
+
+## Server rules
+
+Anything marked in red starts off. The notes are a guide, not a guarantee:
+every server sets its own rules and they change. Check before you turn one on.
+
+## Cosmetics for other players
+
+Halo, crown, wings, trail and (1.21.1) cloak. To let Rusting users see each
+other, run the small server behind a TLS reverse proxy (Caddy, nginx):
+
+    cargo run --release -p rusting-sync
+
+then set `"sync_url": "https://your.domain"` in `rusting.json` inside the
+instance folder (`~/.rusting/<version>`, or `%APPDATA%\.rusting\<version>`).
+Without a server, only you see your cosmetics. The server must run on Linux or
+macOS. It never receives your access token.
+
+For a custom skin put a 64x64 `skin.png` in `config/rusting/` inside the
+instance folder and enable it. Only you see it.
+
+## Ghost replay
+
+Records where you and visible players near you were (not blocks, chat or
+inventories). Turn the recorder off or leave the world to save. Playback draws
+the latest recording as particles in the world. `rusting replay <file> map.svg`
+draws a top-down map. This is not a video-style replay like ReplayMod.
+
+## Writing a Rust mod
+
+Copy `crates/example-mod`, build it, then:
+
+    rusting trust 1.21.1 path/to/your_mod.dll
+
+Mods add a line to the HUD. A native mod can do anything your user account can,
+so only trust code you have read or built.
+
+## Security
+
+* No third-party Rust crates.
+* Downloads are HTTPS only, from a fixed list of hosts, checked with SHA-512.
+* No account handling: sign-in stays in Mojang's launcher.
+* Rust mods load only when their SHA-256 is on your list.
+
+## Licences
+
+Rusting Client is MIT. Third-party mods are not included in this repository or
+its builds. Your computer downloads them from Modrinth, each under its own
+licence.

@@ -1,0 +1,176 @@
+package dev.rusting.mc;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.rusting.Client;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class RustingMod implements ClientModInitializer {
+    static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+
+    public static Client client;
+    public static KeyMapping zoomKey;
+    private static KeyMapping stopwatchKey;
+    private static KeyMapping bookmarkKey;
+
+    @Override
+    public void onInitializeClient() {
+        try {
+            client = Client.start(FabricLoader.getInstance().getGameDir());
+        } catch (Exception | UnsatisfiedLinkError e) {
+            // the game must still start without us
+            LoggerFactory.getLogger("rusting").error("Rust core failed to load", e);
+            return;
+        }
+        KeyMapping menuKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.rusting.menu", InputConstants.KEY_RSHIFT, KeyMapping.Category.MISC));
+
+        zoomKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.rusting.zoom", InputConstants.KEY_C, KeyMapping.Category.MISC));
+        stopwatchKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.rusting.stopwatch", InputConstants.KEY_K, KeyMapping.Category.MISC));
+        bookmarkKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.rusting.bookmark", InputConstants.KEY_B, KeyMapping.Category.MISC));
+
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            client.checkAccount(mc.isDemo(), serverId -> mc.services().sessionService().joinServer(
+                    mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId));
+            // covers quick-play launches that skip the title screen
+            if (client.refused() && mc.level != null) {
+                mc.stop();
+                return;
+            }
+            if (mc.gui.screen() instanceof TitleScreen) {
+                client.openSettings(false);
+                mc.gui.setScreen(new RustingScreen(null));
+            }
+            while (menuKey.consumeClick()) {
+                client.openSettings(true);
+                mc.gui.setScreen(new RustingScreen(null));
+            }
+            tick(mc);
+        });
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("rusting", "hud"),
+                (graphics, delta) -> hud(Minecraft.getInstance(), new GameCanvas(graphics)));
+        // ends the current recording; this event can arrive on the network thread
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(client::flush));
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> client.flush());
+    }
+
+    private static void hud(Minecraft mc, GameCanvas canvas) {
+        LocalPlayer player = mc.player;
+        if (player == null || mc.level == null) {
+            return;
+        }
+        var o = mc.options;
+        KeyMapping[] watched = {o.keyUp, o.keyLeft, o.keyDown, o.keyRight, o.keyJump, o.keyAttack, o.keyUse, stopwatchKey, bookmarkKey};
+        int keys = 0;
+        for (int i = 0; i < watched.length; i++) {
+            keys |= watched[i].isDown() ? 1 << i : 0;
+        }
+        int[] left = new int[4];
+        int[] max = new int[4];
+        for (int i = 0; i < 4; i++) {
+            ItemStack stack = player.getItemBySlot(ARMOR[i]);
+            if (stack.isDamageableItem()) {
+                max[i] = stack.getMaxDamage();
+                left[i] = max[i] - stack.getDamageValue();
+            }
+        }
+        var info = player.connection.getPlayerInfo(player.getUUID());
+        client.hud(new Client.Hud(canvas.width(), canvas.height(), mc.getFps(), info == null ? -1 : info.getLatency(),
+                player.getX(), player.getY(), player.getZ(), player.getYRot(),
+                (int) (mc.level.getOverworldClockTime() % 24000), keys, left, max,
+                player.getFoodData().getSaturationLevel(), effects(player), vitals(mc, player)), canvas);
+    }
+
+    private static List<Client.Effect> effects(LocalPlayer player) {
+        List<Client.Effect> list = new ArrayList<>();
+        for (MobEffectInstance e : player.getActiveEffects()) {
+            list.add(new Client.Effect(e.getEffect().value().getDisplayName().getString(),
+                    e.isInfiniteDuration() ? -1 : e.getDuration() / 20, e.getAmplifier()));
+        }
+        return list;
+    }
+
+    private static Client.Vitals vitals(Minecraft mc, LocalPlayer player) {
+        var inventory = player.getInventory();
+        int totems = 0, arrows = 0, free = 0, food = 0;
+        // 0-35 are the hotbar and backpack, anything after is worn or off hand
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.isEmpty()) {
+                free += i < 36 ? 1 : 0;
+                continue;
+            }
+            Item item = stack.getItem();
+            if (item == Items.TOTEM_OF_UNDYING) {
+                totems += stack.getCount();
+            } else if (item == Items.ARROW || item == Items.SPECTRAL_ARROW || item == Items.TIPPED_ARROW) {
+                arrows += stack.getCount();
+            } else if (stack.has(DataComponents.FOOD)) {
+                food += stack.getCount();
+            }
+        }
+        ItemStack held = player.getMainHandItem();
+        int max = held.isDamageableItem() ? held.getMaxDamage() : 0;
+        var where = mc.level.dimension();
+        int dimension = where == Level.NETHER ? 1 : where == Level.END ? 2 : 0;
+        return new Client.Vitals(player.getHealth(), player.getMaxHealth(), player.getFoodData().getFoodLevel(),
+                player.getAirSupply(), player.getMaxAirSupply(), dimension, (int) (mc.level.getOverworldClockTime() / 24000),
+                max > 0 ? max - held.getDamageValue() : 0, max, totems, arrows, free, food,
+                player.hasEffect(MobEffects.FIRE_RESISTANCE));
+    }
+
+    private static void tick(Minecraft mc) {
+        if (mc.player == null || mc.level == null || mc.isPaused()) {
+            return;
+        }
+        List<Client.Actor> actors = new ArrayList<>();
+        actors.add(actor(mc.player));
+        for (AbstractClientPlayer other : mc.level.players()) {
+            // invisible players must stay invisible, cosmetics included
+            if (other != mc.player && !other.isInvisible() && other.distanceToSqr(mc.player) < 48 * 48) {
+                actors.add(actor(other));
+            }
+        }
+        var level = mc.level;
+        client.tick(!mc.options.getCameraType().isFirstPerson(), actors, mc.getUser().getName(),
+                serverId -> mc.services().sessionService().joinServer(
+                        mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId),
+                new dev.rusting.Canvas() {
+                    @Override
+                    public void particle(double x, double y, double z, int rgb, float scale) {
+                        level.addParticle(new DustParticleOptions(rgb, scale), x, y, z, 0, 0, 0);
+                    }
+                });
+    }
+
+    private static Client.Actor actor(AbstractClientPlayer p) {
+        return new Client.Actor(p.getUUID(), p.getX(), p.getY(), p.getZ(), p.yBodyRot);
+    }
+}

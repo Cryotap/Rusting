@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "dev.rusting.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "HurtShakeMixin",
+    "ZoomMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
