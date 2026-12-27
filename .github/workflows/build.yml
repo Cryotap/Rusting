@@ -44,6 +44,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --locked
       - run: cargo build --release --locked
+        env:
+          # repository variable holding your Azure app id (public, not a secret)
+          RUSTING_CLIENT_ID: ${{ vars.RUSTING_CLIENT_ID }}
       - name: Stage release files
         if: github.event_name != 'pull_request'
         shell: bash
@@ -53,7 +56,7 @@ jobs:
           cp "target/release/${{ matrix.exe }}" "staging/${{ matrix.out_exe }}"
       - name: Upload to draft release
         if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           draft: true
@@ -79,7 +82,7 @@ jobs:
           cp target/aarch64-linux-android/release/librusting_core.so staging/android-aarch64--librusting_core.so
       - name: Upload to draft release
         if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           draft: true
@@ -132,7 +135,7 @@ jobs:
           jar=$(ls java/${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources | head -n 1)
           ./bin/rusting mrpack ${{ matrix.mc }} "$jar" RustingClient-${{ matrix.mc }}-android.mrpack
       - name: Upload JARs and modpack to draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           draft: true
@@ -141,8 +144,58 @@ jobs:
             java/${{ matrix.dir }}/build/libs/*.jar
             RustingClient-${{ matrix.mc }}-android.mrpack
 
-  publish:
+  # one download per system: the launcher with whichever mod jars built beside it
+  desktop:
     needs: [mod]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download launchers and jars from draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" -D built \
+            -p 'rusting-*'
+      - name: package
+        run: |
+          shopt -s nullglob
+          jars=()
+          for j in built/rusting-*.jar; do
+            [[ $j == *-sources.jar ]] || jars+=("$j")
+          done
+          mkdir -p out linux/Rusting windows/Rusting mac/Rusting.app/Contents/MacOS
+          cp built/rusting-linux-x86_64 linux/Rusting/rusting
+          cp built/rusting-windows-x86_64.exe windows/Rusting/rusting.exe
+          cp built/rusting-macos-aarch64 mac/Rusting.app/Contents/MacOS/rusting
+          for j in "${jars[@]}"; do
+            cp "$j" linux/Rusting/
+            cp "$j" windows/Rusting/
+            cp "$j" mac/Rusting.app/Contents/MacOS/
+          done
+          chmod +x linux/Rusting/rusting mac/Rusting.app/Contents/MacOS/rusting
+          cat > mac/Rusting.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Rusting</string>
+            <key>CFBundleIdentifier</key><string>dev.rusting.launcher</string>
+            <key>CFBundleExecutable</key><string>rusting</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+          </dict></plist>
+          PLIST
+          tar -C linux -czf out/Rusting-linux-x86_64.tar.gz Rusting
+          (cd windows && zip -qr ../out/Rusting-windows-x86_64.zip Rusting)
+          (cd mac && zip -qr ../out/Rusting-macos-apple-silicon.zip Rusting.app)
+      - name: Upload to draft release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: true
+          prerelease: true
+          files: out/*
+
+  publish:
+    needs: [mod, desktop]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     steps:

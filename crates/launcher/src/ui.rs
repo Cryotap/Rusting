@@ -1,0 +1,331 @@
+//! The launcher window: a page served to this computer only and shown in an app
+//! window of whichever browser is installed. Nothing here is reachable from the
+//! network, and every request needs a secret made fresh at each start.
+
+use crate::{auth, game, mods, net, profile};
+use rusting_core::json::Json;
+use rusting_core::state::Config;
+use rusting_core::thirdparty;
+use std::collections::BTreeMap;
+use std::hash::{BuildHasher, Hasher};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const PAGE: &str = include_str!("ui.html");
+const BUILDS: [&str; 2] = ["1.21.1", "26.4"];
+
+#[derive(Default)]
+struct Status {
+    message: String,
+    link: String,
+    player: String,
+    busy: bool,
+    playing: bool,
+}
+
+struct App {
+    open_key: String,
+    session_key: String,
+    host: String,
+    opened: AtomicBool,
+    status: Mutex<Status>,
+    seen: Mutex<Instant>,
+}
+
+pub fn secret() -> String {
+    // RandomState is keyed from the operating system's random source
+    (0..4)
+        .map(|i| {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u8(i);
+            format!("{:016x}", h.finish())
+        })
+        .collect()
+}
+
+impl App {
+    fn status(&self) -> std::sync::MutexGuard<'_, Status> {
+        self.status.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Runs one long job at a time and reports how it ended.
+    fn job(self: &Arc<Self>, work: impl FnOnce(&App) -> Result<String, String> + Send + 'static) {
+        {
+            let mut s = self.status();
+            if s.busy || s.playing {
+                return;
+            }
+            s.busy = true;
+            s.message = "Working".into();
+        }
+        let app = Arc::clone(self);
+        std::thread::spawn(move || {
+            let outcome = work(&app);
+            let mut s = app.status();
+            s.busy = false;
+            s.link.clear();
+            s.message = outcome.unwrap_or_else(|e| e);
+        });
+    }
+}
+
+fn sign_in(app: &App) -> Result<auth::Session, String> {
+    if auth::signed_in() {
+        return auth::resume();
+    }
+    auth::browser_login(&mut |url| {
+        let mut s = app.status();
+        s.link = url.into();
+        s.message = "Choose your account in the browser".into();
+        drop(s);
+        open_browser(url);
+    })
+}
+
+fn play(app: &App, mc: &str) -> Result<String, String> {
+    app.status().message = "Signing in".into();
+    let who = sign_in(app)?;
+    {
+        let mut s = app.status();
+        s.player = who.name.clone();
+        s.link.clear();
+    }
+    let root = profile::home()?.join(".rusting");
+    let dir = root.join(mc);
+    let mut say = |m: String| app.status().message = m;
+    say("Checking mods".into());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    crate::client_jar(mc, &dir)?;
+    mods::sync(&dir, mc)?;
+    let ready = game::install(mc, &root, &mut say)?;
+    say("Starting Minecraft".into());
+    let mut child = game::start(&ready, mc, &dir, &who)?;
+    {
+        let mut s = app.status();
+        s.playing = true;
+        s.busy = false;
+        s.message = "Minecraft is running".into();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    app.status().playing = false;
+    Ok(if status.success() { "Ready".into() } else { "Minecraft stopped with an error; see logs/launcher.log".into() })
+}
+
+fn text(s: &str) -> Json {
+    Json::Str(s.to_string())
+}
+
+fn object(fields: Vec<(&str, Json)>) -> Json {
+    Json::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<BTreeMap<_, _>>())
+}
+
+fn state(app: &App, mc: &str) -> Json {
+    let cfg = profile::home().map(|h| Config::load(&h.join(".rusting").join(mc))).ok();
+    let mods = thirdparty::ALL
+        .iter()
+        .filter(|m| !m.library)
+        .map(|m| {
+            let on = cfg.as_ref().is_some_and(|c| c.mods.get(m.slug) == Some(&true));
+            object(vec![
+                ("slug", text(m.slug)),
+                ("name", text(m.name)),
+                ("warning", text(&m.warning.join(" "))),
+                ("on", Json::Bool(on)),
+            ])
+        })
+        .collect();
+    let s = app.status();
+    object(vec![
+        ("message", text(&s.message)),
+        ("link", text(&s.link)),
+        ("player", text(&s.player)),
+        ("busy", Json::Bool(s.busy)),
+        ("playing", Json::Bool(s.playing)),
+        ("signedIn", Json::Bool(auth::signed_in())),
+        ("mods", Json::Arr(mods)),
+    ])
+}
+
+struct Request {
+    method: String,
+    path: String,
+    query: BTreeMap<String, String>,
+    host: String,
+    key: String,
+}
+
+fn read_request(stream: &TcpStream) -> Option<Request> {
+    let mut reader = BufReader::new(stream.take(8192));
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next()?.to_string();
+    let target = parts.next()?;
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let query = query
+        .split('&')
+        .filter_map(|p| p.split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let mut request = Request { method, path: path.into(), query, host: String::new(), key: String::new() };
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header).ok()? == 0 || header == "\r\n" {
+            return Some(request);
+        }
+        if let Some((name, value)) = header.split_once(':') {
+            match name.to_ascii_lowercase().as_str() {
+                "host" => request.host = value.trim().into(),
+                "x-rusting" => request.key = value.trim().into(),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
+    const HTML: &str = "text/html; charset=utf-8";
+    const JSON: &str = "application/json";
+    // a web page that points its own domain at 127.0.0.1 still sends its own name
+    if r.host != app.host {
+        return (403, HTML, String::new());
+    }
+    if r.method == "GET" && r.path == "/" {
+        let first = r.query.get("k") == Some(&app.open_key) && !app.opened.swap(true, Ordering::SeqCst);
+        return if first {
+            (200, HTML, PAGE.replace("__KEY__", &app.session_key))
+        } else {
+            (403, HTML, "Close this tab and open Rusting again.".into())
+        };
+    }
+    if r.key != app.session_key {
+        return (403, JSON, "{}".into());
+    }
+    *app.seen.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    let mc = r.query.get("v").and_then(|v| BUILDS.iter().find(|b| *b == v)).copied().unwrap_or(BUILDS[1]);
+    match (r.method.as_str(), r.path.as_str()) {
+        ("GET", "/api/state") => {}
+        ("POST", "/api/play") => app.job(move |a| play(a, mc)),
+        ("POST", "/api/signin") => app.job(|a| {
+            let who = sign_in(a)?;
+            a.status().player = who.name;
+            Ok("Ready".into())
+        }),
+        ("POST", "/api/signout") => {
+            auth::sign_out();
+            app.status().player.clear();
+        }
+        ("POST", "/api/mod") => {
+            let slug = r.query.get("slug");
+            let known = thirdparty::ALL.iter().find(|m| !m.library && Some(m.slug) == slug.map(String::as_str));
+            if let (Some(m), Ok(home)) = (known, profile::home()) {
+                let dir = home.join(".rusting").join(mc);
+                let _ = std::fs::create_dir_all(&dir);
+                let mut cfg = Config::load(&dir);
+                cfg.mods.insert(m.slug.into(), r.query.get("on").is_some_and(|v| v == "1"));
+                if let Err(e) = cfg.save() {
+                    app.status().message = e.to_string();
+                }
+            }
+        }
+        _ => return (404, JSON, "{}".into()),
+    }
+    (200, JSON, state(app, mc).dump())
+}
+
+fn serve(app: Arc<App>, mut stream: TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let Some(request) = read_request(&stream) else { return };
+    let (code, kind, body) = answer(&app, &request);
+    let head = format!(
+        "HTTP/1.1 {code} {}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\
+         Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\
+         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+         connect-src 'self'; frame-ancestors 'none'\r\n\r\n",
+        if code == 200 { "OK" } else { "Refused" },
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body.as_bytes()));
+}
+
+/// An app window without tabs or address bar where the browser offers one.
+fn open_window(url: &str) {
+    let candidates: &[&str] = if cfg!(windows) {
+        &[
+            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        ]
+    } else if cfg!(target_os = "macos") {
+        &[
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        ]
+    } else {
+        &["google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]
+    };
+    let app = format!("--app={url}");
+    if candidates.iter().any(|c| net::quiet(c).args([&app, "--window-size=900,640"]).spawn().is_ok()) {
+        return;
+    }
+    open_browser(url);
+}
+
+/// The player's usual browser, where they are likely signed in to Microsoft.
+pub fn open_browser(url: &str) {
+    if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
+        return;
+    }
+    let started = if cfg!(windows) {
+        net::quiet("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        net::quiet("open").arg(url).spawn()
+    } else {
+        net::quiet("xdg-open").arg(url).spawn()
+    };
+    if started.is_err() {
+        println!("Open this address in your browser: {url}");
+    }
+}
+
+pub fn run() -> Result<(), String> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+    let host = listener.local_addr().map_err(|e| e.to_string())?.to_string();
+    let app = Arc::new(App {
+        open_key: secret(),
+        session_key: secret(),
+        host: host.clone(),
+        opened: AtomicBool::new(false),
+        status: Mutex::new(Status { message: "Ready".into(), ..Status::default() }),
+        seen: Mutex::new(Instant::now()),
+    });
+    let url = format!("http://{host}/?k={}", app.open_key);
+    if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
+        println!("{url}");
+    } else {
+        open_window(&url);
+    }
+
+    let watch = Arc::clone(&app);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(20));
+        let idle = watch.seen.lock().unwrap_or_else(|e| e.into_inner()).elapsed();
+        let working = {
+            let s = watch.status();
+            s.busy || s.playing
+        };
+        // the window has been closed; background tabs still poll about once a minute
+        if idle > Duration::from_secs(180) && !working {
+            std::process::exit(0);
+        }
+    });
+    for stream in listener.incoming().flatten() {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || serve(app, stream));
+    }
+    Ok(())
+}

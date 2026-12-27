@@ -1,9 +1,23 @@
 //! HTTPS through the system `curl`, limited to the hosts we actually need.
 
-use std::path::Path;
-use std::process::Command;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
-const HOSTS: [&str; 3] = ["api.modrinth.com", "cdn.modrinth.com", "meta.fabricmc.net"];
+const HOSTS: [&str; 12] = [
+    "api.modrinth.com",
+    "cdn.modrinth.com",
+    "meta.fabricmc.net",
+    "maven.fabricmc.net",
+    "piston-meta.mojang.com",
+    "piston-data.mojang.com",
+    "libraries.minecraft.net",
+    "resources.download.minecraft.net",
+    "login.microsoftonline.com",
+    "user.auth.xboxlive.com",
+    "xsts.auth.xboxlive.com",
+    "api.minecraftservices.com",
+];
 const AGENT: &str = concat!("rusting-client/", env!("CARGO_PKG_VERSION"));
 
 pub fn allowed(url: &str) -> bool {
@@ -12,11 +26,23 @@ pub fn allowed(url: &str) -> bool {
         .is_some_and(|(host, _)| HOSTS.contains(&host))
 }
 
+/// A child process that never flashes a console window on Windows.
+pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    c
+}
+
 fn curl(url: &str) -> Result<Command, String> {
     if !allowed(url) {
         return Err(format!("refusing to fetch {url}"));
     }
-    let mut c = Command::new("curl");
+    let mut c = quiet("curl");
     c.args(["--fail", "--silent", "--show-error", "--location", "--globoff"])
         .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"])
         .args(["--max-time", "300", "--max-filesize", "209715200", "--user-agent", AGENT]);
@@ -55,6 +81,108 @@ pub fn download(url: &str, dest: &Path, sha512: &str) -> Result<(), String> {
         return Err(format!("checksum mismatch for {url}"));
     }
     std::fs::rename(&part, dest).map_err(|e| e.to_string())
+}
+
+/// Sends a request whose headers and body may hold secrets. They go to curl on
+/// stdin, so they never show up in the process list. Error replies are returned
+/// as well, because the sign-in services explain themselves in the body.
+pub fn send(url: &str, headers: &[String], body: Option<&str>) -> Result<String, String> {
+    if !allowed(url) {
+        return Err(format!("refusing to contact {url}"));
+    }
+    let quoted = |v: &str| v.replace('\\', "\\\\").replace('"', "\\\"").replace(['\r', '\n'], "");
+    let mut config = String::new();
+    for h in headers {
+        config.push_str(&format!("header = \"{}\"\n", quoted(h)));
+    }
+    if let Some(body) = body {
+        config.push_str(&format!("data-raw = \"{}\"\n", quoted(body)));
+    }
+    let mut child = quiet("curl")
+        .args(["--silent", "--show-error", "--proto", "=https", "--tlsv1.2", "--max-time", "60"])
+        .args(["--user-agent", AGENT, "--config", "-", "--", url])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run curl: {e}"))?;
+    let mut input = child.stdin.take().ok_or("no pipe to curl")?;
+    input.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
+    drop(input);
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    String::from_utf8(out.stdout).map_err(|_| "response was not UTF-8".into())
+}
+
+pub struct Item {
+    pub url: String,
+    pub dest: PathBuf,
+    pub sha1: String,
+    pub size: u64,
+}
+
+fn verified(path: &Path, sha1: &str) -> bool {
+    std::fs::read(path).is_ok_and(|b| sha1.is_empty() || rusting_core::hash::sha1(&b) == sha1)
+}
+
+/// Fetches whatever is missing, many files at once. With `rehash` the files
+/// already on disk are checked by digest; without it a matching size is enough.
+pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, usize)) -> Result<(), String> {
+    let mut queued = std::collections::BTreeSet::new();
+    let missing: Vec<&Item> = items
+        .iter()
+        .filter(|i| {
+            let present = std::fs::metadata(&i.dest).is_ok_and(|m| i.size == 0 || m.len() == i.size);
+            !(present && (!rehash || verified(&i.dest, &i.sha1))) && queued.insert(&i.dest)
+        })
+        .collect();
+    for (round, batch) in missing.chunks(64).enumerate() {
+        progress(round * 64, missing.len());
+        let mut config = String::new();
+        for item in batch {
+            if !allowed(&item.url) || item.url.contains(['"', '\\', '\n']) {
+                return Err(format!("refusing to fetch {}", item.url));
+            }
+            if let Some(dir) = item.dest.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            // curl reads backslashes as escapes inside quotes
+            let part = part_of(&item.dest).to_string_lossy().replace('\\', "/");
+            config.push_str(&format!("url = \"{}\"\noutput = \"{part}\"\n", item.url));
+        }
+        let mut child = quiet("curl")
+            .args(["--fail", "--silent", "--show-error", "--location", "--globoff", "--parallel"])
+            .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--retry", "2"])
+            .args(["--user-agent", AGENT, "--config", "-"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("could not run curl: {e}"))?;
+        let mut input = child.stdin.take().ok_or("no pipe to curl")?;
+        input.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
+        drop(input);
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        for item in batch {
+            let part = part_of(&item.dest);
+            if !verified(&part, &item.sha1) {
+                let _ = std::fs::remove_file(&part);
+                return Err(format!("checksum mismatch for {}", item.url));
+            }
+            std::fs::rename(&part, &item.dest).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn part_of(dest: &Path) -> PathBuf {
+    let mut name = dest.as_os_str().to_owned();
+    name.push(".part");
+    name.into()
 }
 
 #[cfg(test)]

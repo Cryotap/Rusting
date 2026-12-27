@@ -24,21 +24,45 @@ game yet**. Treat the first build as a beta.
 
 ## Build
 
-Push to GitHub and open the Actions tab. You get:
+Push to GitHub. When the workflow finishes, the pre-release on the Releases page
+holds one download for Windows, Linux and Apple Silicon Macs, each with the
+launcher and whichever mod jars built.
 
-* `launcher-<os>`: the `rusting` program
-* `jar-mc1_21_1`, `jar-mc26_4`: `rusting-1.21.1.jar`, `rusting-26.4.jar`
+## The launcher
 
-Put the launcher and the jars in one folder, open the official Minecraft
-Launcher once, close it, then:
+Players press Sign in, pick their Microsoft (Xbox) account in the browser and
+are returned to the launcher. No codes, and it remembers them.
 
-    rusting install 1.21.1
+Unpack and open it: `rusting.exe` on Windows, `Rusting.app` on a Mac, `rusting`
+on Linux. It signs you in, downloads Minecraft, Fabric, Java and your mods, and
+starts the game. The official launcher and Modrinth are not needed.
 
-Pick "Rusting 1.21.1" in the Minecraft Launcher. Needs `curl`, which ships with
-Windows 10+, macOS and most Linux distributions. On Linux and macOS, run
-`chmod +x rusting` first.
+The window is a page shown by Edge, Chrome or Brave in app mode, or by your
+default browser if none of those is installed. It is served to your own computer
+only. Game files live in `.rusting` in your home folder (`%APPDATA%` on
+Windows). Needs `curl`, which ships with Windows 10+, macOS and most Linux
+distributions.
 
-CI builds for Linux x86_64, Windows x86_64 and Apple Silicon Macs.
+The builds are not code signed, so Windows SmartScreen and macOS Gatekeeper will
+warn the first time (on a Mac, allow it under Privacy & Security).
+
+### One-time setup: your Microsoft app id
+
+Sign-in does not work until you do this.
+
+1. In the Azure portal, register an app for personal Microsoft accounts. Under
+   Authentication, add the "Mobile and desktop applications" platform with the
+   redirect URI `http://localhost`.
+2. Ask Mojang to approve it: https://aka.ms/mce-reviewappid. Until approved,
+   Minecraft services answer 403.
+3. In the GitHub repository, add an Actions **variable** `RUSTING_CLIENT_ID`
+   with the app id, or put it in `client-id.txt` next to the launcher.
+
+The saved sign-in is the file `.rusting/account`. Anyone who can read your files
+could use it; "Sign out" deletes it.
+
+The old way still works: `rusting install 1.21.1` adds a profile to the official
+Minecraft Launcher.
 
 ## Signing in
 

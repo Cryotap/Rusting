@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rusting Client</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{min-height:100vh;background:#0e0c0b;color:#eee7e1;font:14px/1.5 system-ui,sans-serif;overflow-x:hidden}
+  body::before,body::after{content:"";position:fixed;width:70vmax;height:70vmax;border-radius:50%;z-index:-1;
+    background:radial-gradient(closest-side,#c4622d55,transparent);top:-30vmax;left:-20vmax;animation:drift 24s ease-in-out infinite alternate}
+  body::after{background:radial-gradient(closest-side,#2f6f7355,transparent);top:auto;left:auto;bottom:-35vmax;right:-20vmax;animation-duration:31s}
+  @keyframes drift{to{transform:translate(12vmax,8vmax) scale(1.15)}}
+  @media (prefers-reduced-motion:reduce){body::before,body::after{animation:none}}
+  main{max-width:520px;margin:0 auto;padding:44px 24px;text-align:center}
+  h1{font-weight:200;font-size:34px;letter-spacing:.34em;text-indent:.34em}
+  .who{color:#a89c92;margin:6px 0 34px;min-height:21px}
+  .versions{display:inline-flex;gap:4px;padding:4px;border:1px solid #ffffff14;border-radius:99px}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  button:focus-visible,input:focus-visible+i{outline:2px solid #e58a55;outline-offset:2px}
+  .versions button{padding:4px 16px;border-radius:99px;color:#a89c92}
+  .versions button[aria-pressed=true]{background:#ffffff14;color:#fff}
+  #play{display:block;margin:22px auto 12px;width:64px;height:64px;border-radius:50%;background:#c4622d;transition:transform .15s}
+  #play:hover{transform:scale(1.06)}
+  #play:disabled{opacity:.4;cursor:default;transform:none}
+  #play::after{content:"";display:block;margin-left:25px;border:11px solid transparent;border-left:17px solid #fff;width:0}
+  #message{color:#a89c92;min-height:21px}
+  #link:not([hidden]){display:block;margin-top:8px;color:#e58a55;font-size:13px}
+  .tools{margin-top:26px;display:flex;justify-content:center;gap:18px;color:#a89c92;font-size:13px}
+  #mods{margin-top:16px;text-align:left;border-top:1px solid #ffffff14}
+  label{display:flex;gap:12px;align-items:center;padding:9px 2px;border-bottom:1px solid #ffffff0d;cursor:pointer}
+  label span{flex:1}
+  label small{display:block;color:#e5645a}
+  input{position:absolute;opacity:0}
+  i{flex:none;width:30px;height:17px;border-radius:99px;background:#ffffff1f;position:relative}
+  i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .15s}
+  input:checked+i{background:#c4622d}
+  input:checked+i::after{left:15px}
+  footer{margin-top:30px;color:#6f655e;font-size:11px}
+</style>
+<main>
+  <h1>RUSTING</h1>
+  <p class="who" id="who"></p>
+  <div class="versions" id="versions"></div>
+  <button id="play" aria-label="Play"></button>
+  <p id="message" role="status"></p>
+  <a id="link" target="_blank" rel="noreferrer" hidden>Browser didn't open? Sign in here</a>
+  <div class="tools">
+    <button id="show" aria-expanded="false">⚙ Mods</button>
+    <button id="account"></button>
+  </div>
+  <div id="mods" hidden></div>
+  <footer>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</footer>
+</main>
+<script>
+  const key = "__KEY__";
+  history.replaceState(null, "", "/");
+  const $ = id => document.getElementById(id);
+  let version = "26.4", last = null, drawn = "";
+
+  async function call(method, path, extra = "") {
+    try {
+      const reply = await fetch(`/api/${path}?v=${version}${extra}`, { method, headers: { "X-Rusting": key } });
+      if (reply.ok) render(await reply.json());
+    } catch {
+      $("message").textContent = "The launcher has closed. Open it again.";
+    }
+  }
+
+  function render(s) {
+    last = s;
+    $("who").textContent = s.player || (s.signedIn ? "Signed in" : "Sign in with Microsoft to play");
+    $("message").textContent = s.message;
+    $("play").disabled = s.busy || s.playing;
+    $("account").textContent = s.signedIn ? "Sign out" : "Sign in";
+    $("link").hidden = !s.link.startsWith("https://login.microsoftonline.com/");
+    if (!$("link").hidden) $("link").href = s.link;
+    const signature = JSON.stringify(s.mods);
+    if (signature === drawn) return;
+    drawn = signature;
+    $("mods").replaceChildren(...s.mods.map(mod => {
+      const row = document.createElement("label"), name = document.createElement("span");
+      const box = document.createElement("input"), knob = document.createElement("i");
+      name.textContent = mod.name;
+      if (mod.warning) name.append(Object.assign(document.createElement("small"), { textContent: mod.warning }));
+      box.type = "checkbox";
+      box.checked = mod.on;
+      box.onchange = () => call("POST", "mod", `&slug=${mod.slug}&on=${box.checked ? 1 : 0}`);
+      row.append(name, box, knob);
+      return row;
+    }));
+  }
+
+  for (const v of ["1.21.1", "26.4"]) {
+    const b = document.createElement("button");
+    b.textContent = v;
+    b.setAttribute("aria-pressed", v === version);
+    b.onclick = () => {
+      version = v;
+      for (const other of $("versions").children) other.setAttribute("aria-pressed", other === b);
+      call("GET", "state");
+    };
+    $("versions").append(b);
+  }
+  $("play").onclick = () => call("POST", "play");
+  $("account").onclick = () => call("POST", last?.signedIn ? "signout" : "signin");
+  $("show").onclick = () => {
+    $("mods").hidden = !$("mods").hidden;
+    $("show").setAttribute("aria-expanded", !$("mods").hidden);
+  };
+  call("GET", "state");
+  setInterval(() => call("GET", "state"), 1000);
+</script>

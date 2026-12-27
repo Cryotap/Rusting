@@ -1,8 +1,11 @@
+mod auth;
+mod game;
 mod medic;
 mod mods;
 mod mrpack;
 mod net;
 mod profile;
+mod ui;
 
 use rusting_core::state::Config;
 use rusting_core::{hash, replay, thirdparty};
@@ -11,6 +14,9 @@ use std::process::ExitCode;
 
 const HELP: &str = "Rusting Client
 
+  rusting                                open the launcher window
+  rusting play <version>                 sign in and start the game from a terminal
+  rusting signout                        forget the saved sign-in
   rusting install <version>              set up a profile in the Minecraft Launcher
   rusting apply <version>                download / remove mods to match your toggles
   rusting list <version>                 show third-party mods and their state
@@ -102,6 +108,25 @@ fn trust(mc: &str, file: &str) -> Result<(), String> {
     std::fs::write(list, text).map_err(|e| e.to_string())
 }
 
+fn play(mc: &str) -> Result<(), String> {
+    let dir = instance(mc)?;
+    let who = if auth::signed_in() {
+        auth::resume()?
+    } else {
+        auth::browser_login(&mut |url| {
+            println!("Sign in using your browser. If it did not open, visit:\n{url}");
+            ui::open_browser(url);
+        })?
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    client_jar(mc, &dir)?;
+    mods::sync(&dir, mc)?;
+    let root = profile::home()?.join(".rusting");
+    let ready = game::install(mc, &root, &mut |m| println!("{m}"))?;
+    let status = game::start(&ready, mc, &dir, &who)?.wait().map_err(|e| e.to_string())?;
+    status.success().then_some(()).ok_or_else(|| "Minecraft stopped with an error; see logs/launcher.log".into())
+}
+
 fn run(args: &[&str]) -> Result<(), String> {
     match args {
         ["install", mc] => {
@@ -110,6 +135,23 @@ fn run(args: &[&str]) -> Result<(), String> {
             mods::sync(&dir, mc)?;
             profile::add(mc, &dir)?;
             println!("Done. Pick 'Rusting {mc}' in the Minecraft Launcher.");
+            Ok(())
+        }
+        [] => {
+            // started by double click: the console window is not wanted
+            #[cfg(windows)]
+            unsafe {
+                #[link(name = "kernel32")]
+                extern "system" {
+                    fn FreeConsole() -> i32;
+                }
+                FreeConsole();
+            }
+            ui::run()
+        }
+        ["play", mc] => play(mc),
+        ["signout"] => {
+            auth::sign_out();
             Ok(())
         }
         ["apply", mc] => mods::sync(&instance(mc)?, mc),
