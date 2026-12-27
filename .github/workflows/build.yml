@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # Required to create/update GitHub Releases
 
 jobs:
   rust:
@@ -26,10 +26,12 @@ jobs:
         with:
           name: native-${{ matrix.target }}
           path: target/release/${{ matrix.lib }}
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-${{ matrix.target }}
           path: target/release/${{ matrix.exe }}
+          retention-days: 1
 
   android:
     runs-on: ubuntu-22.04
@@ -45,6 +47,7 @@ jobs:
         with:
           name: native-android-aarch64
           path: target/aarch64-linux-android/release/librusting_core.so
+          retention-days: 1
 
   bridge:
     runs-on: ubuntu-22.04
@@ -71,6 +74,8 @@ jobs:
         with: { gradle-version: '${{ matrix.gradle }}' }
       - uses: actions/download-artifact@v4
         with: { pattern: native-*, path: downloaded }
+      - uses: actions/download-artifact@v4
+        with: { name: launcher-linux-x86_64, path: bin }
       - name: lay out natives
         run: |
           for d in downloaded/native-*; do
@@ -83,12 +88,44 @@ jobs:
           name: jar-${{ matrix.dir }}
           path: java/${{ matrix.dir }}/build/libs/*.jar
           if-no-files-found: error
+          retention-days: 1
       - name: make the Android modpack for Zalith
         run: |
+          chmod +x bin/rusting
           jar=$(ls java/${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources | head -n 1)
-          cargo run --release --locked -p rusting-launcher -- mrpack ${{ matrix.mc }} "$jar" RustingClient-${{ matrix.mc }}-android.mrpack
+          ./bin/rusting mrpack ${{ matrix.mc }} "$jar" RustingClient-${{ matrix.mc }}-android.mrpack
       - uses: actions/upload-artifact@v4
         with:
           name: android-pack-${{ matrix.mc }}
           path: RustingClient-${{ matrix.mc }}-android.mrpack
           if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [rust, mod]
+    # Only publish releases on branch pushes or manual runs (not external PRs)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+      - name: organize assets for release
+        run: |
+          mkdir -p dist
+          # Rename launchers so Windows/Linux/macOS binaries don't overwrite each other
+          cp release-assets/launcher-linux-x86_64/rusting dist/rusting-linux-x86_64
+          cp release-assets/launcher-macos-aarch64/rusting dist/rusting-macos-aarch64
+          cp release-assets/launcher-windows-x86_64/rusting.exe dist/rusting-windows-x86_64.exe
+          # Copy all JARs and Android modpacks
+          cp release-assets/jar-*/*.jar dist/
+          cp release-assets/android-pack-*/*.mrpack dist/
+      - name: Publish Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly-${{ github.ref_name }}
+          name: "Pre-release (${{ github.ref_name }})"
+          body: "Automated pre-release build for commit ${{ github.sha }}."
+          prerelease: true
+          make_latest: false
+          files: dist/*
