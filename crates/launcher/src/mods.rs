@@ -108,12 +108,21 @@ fn resolve(id: &str, mc: &str, fetched: &Fetched, seen: &mut BTreeSet<String>, p
     Ok(())
 }
 
-/// Every file needed for the given mods, or an error if any of them is missing.
+/// Every file needed for the given mods. One with no build for this version is
+/// left out, but Fabric API has to be there.
 pub fn plan(mc: &str, slugs: &[&str]) -> Result<Vec<Release>, String> {
     let (mut plan, mut seen) = (Vec::new(), BTreeSet::new());
     let fetched = prefetch(mc, slugs);
     for slug in slugs {
-        resolve(slug, mc, &fetched, &mut seen, &mut plan).map_err(|e| format!("{slug}: {e}"))?;
+        let (mark, mut attempt) = (plan.len(), seen.clone());
+        match resolve(slug, mc, &fetched, &mut attempt, &mut plan) {
+            Ok(()) => seen = attempt,
+            Err(e) if *slug == "fabric-api" => return Err(format!("{slug}: {e}")),
+            Err(e) => {
+                plan.truncate(mark);
+                println!("  left out {slug}: {e}");
+            }
+        }
     }
     if plan.iter().any(|r| !net::allowed(&r.url) || r.sha1.is_empty()) {
         return Err("unexpected download details from Modrinth".into());
