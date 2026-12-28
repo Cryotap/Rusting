@@ -96,8 +96,8 @@ pub fn emit(mask: u16, feet: [f64; 3], yaw: f32, tick: u64, out: &mut Writer) {
     if mask & 1024 != 0 && tick % 4 == 0 {
         for i in 0..10 {
             let a = TAU * i as f64 / 10.0;
-            out.particle([x + a.cos() * 0.34, y + 2.02, z + a.sin() * 0.34], 0x1c1a19, 0.6);
-            for level in [2.18, 2.34] {
+            out.particle([x + a.cos() * 0.34, y + 1.9, z + a.sin() * 0.34], 0x1c1a19, 0.6);
+            for level in [2.04, 2.18] {
                 out.particle([x + a.cos() * 0.2, y + level, z + a.sin() * 0.2], 0x2a2624, 0.55);
             }
         }
@@ -150,7 +150,7 @@ pub fn emit(mask: u16, feet: [f64; 3], yaw: f32, tick: u64, out: &mut Writer) {
         for side in [-1.0, 1.0] {
             for i in 0..4 {
                 let t = i as f64 / 3.0;
-                out.particle(at(side * (0.2 + t * 0.14), 1.95 + t * t * 0.3, -0.1 * t), 0x8d9096, 0.45);
+                out.particle(at(side * (0.2 + t * 0.14), 1.83 + t * t * 0.3, -0.1 * t), 0x8d9096, 0.45);
             }
         }
     }
