@@ -144,28 +144,11 @@ golden apples, elytra flight time, air timer, effect ending alert, moon phase,
 sleep reminder, phantom warning, weather, ore height guide, chunk position,
 biome, bed finder, off hand totem alert, memory use.
 
-## Cosmetic shop
+## Cosmetics
 
-Five cosmetics are paid: top hat, iron mask, scarlet scarf, moth pet and frost
-aura. All are drawn with particles. Capes, cloaks, mods and the older cosmetics
-stay free. Run the sync server behind HTTPS and:
-
-1. In Stripe, make one GBP Payment Link per cosmetic (suggested: £1.49).
-2. Write `shop.txt` next to the server, one line each:
-   `tophat 149 https://buy.stripe.com/xxxx plink_xxxx`
-   (names: tophat, mask, scarf, moth, frost).
-3. Add a webhook to `https://your-server/stripe` for
-   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-   `charge.refunded` and `charge.dispute.created`.
-4. Start the server with `RUSTING_STRIPE_SECRET` set to the webhook secret.
-5. Set `sync_url` in `rusting.json`, or ship a default in `state.rs`.
-
-Keep `owned.log`: it is the record of who bought what. Test with Stripe test
-mode first.
-
-Mojang's written cosmetic allowance is in the server section of its Usage
-Guidelines and does not mention clients. Get written permission before taking
-real money.
+All free. Pick them in the launcher under Cosmetics, or in game. Without a
+server there is nothing to sell them through and no way to pass them to other
+players, so only you see them.
 
 This is not an official Minecraft product. It is not approved by or associated
 with Mojang or Microsoft.
@@ -175,17 +158,13 @@ with Mojang or Microsoft.
 Anything marked in red starts off. The notes are a guide, not a guarantee:
 every server sets its own rules and they change. Check before you turn one on.
 
-## Cosmetics for other players
+## Optional sync server
 
-Halo, crown, wings, trail and cloak (not yet on 26.4). To let Rusting users see each
-other, run the small server behind a TLS reverse proxy (Caddy, nginx):
-
-    cargo run --release -p rusting-sync
-
-then set `"sync_url": "https://your.domain"` in `rusting.json` inside the
-instance folder (`~/.rusting/<version>`, or `%APPDATA%\.rusting\<version>`).
-Without a server, only you see your cosmetics. The server must run on Linux or
-macOS. It never receives your access token.
+Nothing needs hosting. `crates/sync` is there if you ever want players to see
+each other's cosmetics, or to sell the top hat, iron mask, scarlet scarf, moth
+pet and frost aura: run it behind HTTPS and set `"sync_url"` in `rusting.json`.
+Setting it locks those five until they are bought. Get Mojang's written
+permission before taking money.
 
 For a custom skin put a 64x64 `skin.png` in `config/rusting/` inside the
 instance folder and enable it. Only you see it.

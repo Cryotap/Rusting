@@ -60,14 +60,17 @@ static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
 
 impl Client {
     fn new(dir: PathBuf) -> Client {
+        let cfg = Config::load(&dir);
+        let mut menu = Menu::default();
+        menu.owned = cosmetics::unlocked(&cfg.sync_url, 0);
         Client {
-            cfg: Config::load(&dir),
+            cfg,
             plugins: plugin::load_all(&dir.join("rust-mods")),
             watch: ModWatch::start(&dir),
             dir,
             hud: Hud::default(),
             behave: Behave::default(),
-            menu: Menu::default(),
+            menu,
             peers: HashMap::new(),
             owned: 0,
             recorder: None,
@@ -93,7 +96,7 @@ impl Client {
 
     /// What you have switched on and are allowed to wear.
     fn worn(&self) -> u16 {
-        cosmetics::mask(&self.cfg.on) & (cosmetics::FREE | self.owned)
+        cosmetics::mask(&self.cfg.on) & (cosmetics::FREE | cosmetics::unlocked(&self.cfg.sync_url, self.owned))
     }
 
     fn on_tick(&mut self, r: &mut Reader, out: &mut Writer) -> Option<()> {

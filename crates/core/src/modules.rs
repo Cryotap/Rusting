@@ -116,8 +116,8 @@ modules! {
     CROWN = "crown", "Ember crown", Cosmetics, false, &[];
     WINGS = "wings", "Gear wings", Cosmetics, false, &[];
     TRAIL = "trail", "Rust trail", Cosmetics, false, &[];
-    CAPE = "cape", "Rusting cloak (1.21.1)", Cosmetics, false, &[];
-    SKIN = "skin", "Local skin.png (1.21.1)", Cosmetics, false, &[];
+    CAPE = "cape", "Rusting cloak (not on 26.4)", Cosmetics, false, &[];
+    SKIN = "skin", "Local skin.png (not on 26.4)", Cosmetics, false, &[];
     ORBIT = "orbit", "Orbiting shards", Cosmetics, false, &[];
     AURA = "aura", "Ember aura", Cosmetics, false, &[];
     HORNS = "horns", "Iron horns", Cosmetics, false, &[];

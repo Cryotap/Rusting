@@ -19,6 +19,16 @@ pub const FREE: u16 = 0x3ff;
 pub const PAID: [(&str, usize); 5] =
     [("tophat", m::TOPHAT), ("mask", m::MASK), ("scarf", m::SCARF), ("moth", m::MOTH), ("frost", m::FROST)];
 
+/// What a player may wear beyond the free set. Buying needs a shop server, so
+/// without one there is nothing to sell and everything is open.
+pub fn unlocked(sync_url: &str, bought: u16) -> u16 {
+    if sync_url.is_empty() {
+        u16::MAX
+    } else {
+        bought
+    }
+}
+
 pub fn paid_bit(slug: &str) -> Option<u16> {
     let (_, module) = PAID.iter().find(|(s, _)| *s == slug)?;
     WORN.iter().position(|i| i == module).map(|b| b as u16)

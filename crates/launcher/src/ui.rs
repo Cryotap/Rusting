@@ -5,7 +5,7 @@
 use crate::{auth, game, mods, net, profile};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
-use rusting_core::{theme, thirdparty};
+use rusting_core::{modules, theme, thirdparty};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -129,7 +129,11 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
     say("Checking mods".into());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut cfg = Config::load(&dir);
-    cfg.theme = Config::load(&root).theme;
+    let shared = Config::load(&root);
+    if !dir.join("rusting.json").is_file() {
+        cfg.on.clone_from(&shared.on);
+    }
+    cfg.theme = shared.theme;
     cfg.save().map_err(|e| e.to_string())?;
     if !crate::client_jar(mc, &dir)? {
         return Err(format!("This download has no Rusting mod for {mc}; get the latest release"));
@@ -161,6 +165,33 @@ fn object(fields: Vec<(&str, Json)>) -> Json {
     Json::Obj(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<BTreeMap<_, _>>())
 }
 
+/// Where a version's cosmetics are read from: its own settings once it has any,
+/// since the in-game menu writes there, and the launcher's until then.
+fn wardrobe(root: &std::path::Path, mc: &str) -> Config {
+    let own = root.join(mc);
+    Config::load(if own.join("rusting.json").is_file() { &own } else { root })
+}
+
+fn is_cosmetic(m: &modules::Module) -> bool {
+    matches!(m.tab, modules::Tab::Cosmetics)
+}
+
+/// A choice made in the launcher applies to every version.
+fn wear(id: &str, on: bool) -> Result<(), String> {
+    let Some(i) = modules::ALL.iter().position(|m| m.id == id && is_cosmetic(m)) else {
+        return Ok(());
+    };
+    let root = profile::home()?.join(".rusting");
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let installed = BUILDS.iter().map(|v| root.join(v)).filter(|d| d.is_dir());
+    for dir in installed.chain([root.clone()]) {
+        let mut cfg = Config::load(&dir);
+        cfg.on[i] = on;
+        cfg.save().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn state(app: &App, mc: &str) -> Json {
     let cfg = profile::home().map(|h| Config::load(&h.join(".rusting").join(mc))).ok();
     let mods = thirdparty::ALL
@@ -173,6 +204,19 @@ fn state(app: &App, mc: &str) -> Json {
                 ("name", text(m.name)),
                 ("warning", text(&m.warning.join(" "))),
                 ("on", Json::Bool(on)),
+            ])
+        })
+        .collect();
+    let worn = profile::home().map(|h| wardrobe(&h.join(".rusting"), mc)).ok();
+    let cosmetics = modules::ALL
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| is_cosmetic(m))
+        .map(|(i, m)| {
+            object(vec![
+                ("id", text(m.id)),
+                ("name", text(m.name)),
+                ("on", Json::Bool(worn.as_ref().is_some_and(|c| c.on[i]))),
             ])
         })
         .collect();
@@ -203,6 +247,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
         ("mods", Json::Arr(mods)),
+        ("cosmetics", Json::Arr(cosmetics)),
     ])
 }
 
@@ -278,6 +323,13 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         ("POST", "/api/signout") => {
             auth::sign_out();
             app.status().player.clear();
+        }
+        ("POST", "/api/cosmetic") => {
+            if let Some(id) = r.query.get("id") {
+                if let Err(e) = wear(id, r.query.get("on").is_some_and(|v| v == "1")) {
+                    app.status().message = e;
+                }
+            }
         }
         ("POST", "/api/theme") => {
             if let (Some(id), Ok(home)) = (r.query.get("id"), profile::home()) {

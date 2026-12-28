@@ -36,8 +36,8 @@
   nav button:hover,nav button[aria-expanded=true]{background:#ffffff26}
   .panel{position:fixed;left:50%;bottom:5.5rem;transform:translateX(-50%);width:min(52rem,92vw);max-height:68vh;overflow:auto;padding:1.2rem;border-radius:1.2rem;
     background:color-mix(in srgb,var(--base) 88%,#fff);border:1px solid #ffffff1f;box-shadow:0 1rem 4rem #000a}
-  #mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr));gap:.5rem}
-  #mods[hidden],#themes[hidden]{display:none}
+  #mods,#cosmetics{display:grid;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr));gap:.5rem}
+  #mods[hidden],#cosmetics[hidden],#themes[hidden]{display:none}
   label{display:flex;gap:.8rem;align-items:center;padding:.7rem .9rem;border-radius:.8rem;background:#ffffff0a;cursor:pointer}
   label span{flex:1}
   label small{display:block;color:#ff7a70;font-size:.75rem}
@@ -65,10 +65,12 @@
   <a id="link" target="_blank" rel="noreferrer" hidden>No sign-in window? Open it in your browser</a>
 </main>
 <div class="panel" id="mods" hidden></div>
+<div class="panel" id="cosmetics" hidden></div>
 <div class="panel" id="themes" hidden></div>
 <footer>
   <nav>
     <button data-panel="mods" aria-expanded="false">Mods</button>
+    <button data-panel="cosmetics" aria-expanded="false">Cosmetics</button>
     <button data-panel="themes" aria-expanded="false">Themes</button>
     <button id="account"></button>
   </nav>
@@ -79,7 +81,7 @@
   history.replaceState(null, "", "/");
   const $ = id => document.getElementById(id);
   const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
-  let version = "1.21.1", last = null, drawn = "", painted = "", resting = false;
+  let version = "1.21.1", last = null, drawn = "", painted = "", dressed = "", resting = false;
 
   async function call(method, path, extra = "") {
     try {
@@ -102,6 +104,7 @@
     $("link").hidden = !s.link.startsWith("https://login.microsoftonline.com/");
     if (!$("link").hidden) $("link").href = s.link;
     paint(s);
+    wardrobe(s);
     $("cancel").hidden = !s.signingIn;
     resting = s.signingIn || s.playing;
     rest();
@@ -119,6 +122,19 @@
       const box = make("input", { type: "checkbox", checked: mod.on }), knob = make("i");
       if (mod.warning) name.append(make("small", { textContent: mod.warning }));
       box.onchange = () => call("POST", "mod", `&slug=${mod.slug}&on=${box.checked ? 1 : 0}`);
+      row.append(name, box, knob);
+      return row;
+    }));
+  }
+
+  function wardrobe(s) {
+    const signature = JSON.stringify(s.cosmetics);
+    if (signature === dressed) return;
+    dressed = signature;
+    $("cosmetics").replaceChildren(...s.cosmetics.map(item => {
+      const row = make("label"), name = make("span", { textContent: item.name });
+      const box = make("input", { type: "checkbox", checked: item.on }), knob = make("i");
+      box.onchange = () => call("POST", "cosmetic", `&id=${item.id}&on=${box.checked ? 1 : 0}`);
       row.append(name, box, knob);
       return row;
     }));
@@ -148,7 +164,7 @@
 
   $("versions").onchange = () => {
     version = $("versions").value;
-    drawn = "";
+    drawn = dressed = "";
     call("GET", "state");
   };
   for (const tab of document.querySelectorAll("[data-panel]")) {
