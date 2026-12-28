@@ -9,7 +9,11 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
+//#if >=1.21.2
+//- import net.minecraft.server.level.ParticleStatus;
+//#else
 import net.minecraft.client.ParticleStatus;
+//#endif
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -93,11 +97,19 @@ final class Tweaks {
         StringBuilder list = new StringBuilder();
         message.visit((style, text) -> {
             var click = style.getClickEvent();
+            //#if >=1.21.5
+            //- if (click instanceof ClickEvent.OpenUrl open) {
+                //- list.append("U\t").append(flat(text)).append('\t').append(open.uri()).append('\n');
+            //- } else if (click instanceof ClickEvent.RunCommand run) {
+                //- list.append("C\t").append(flat(run.command())).append('\n');
+            //- }
+            //#else
             if (click != null && click.getAction() == ClickEvent.Action.OPEN_URL) {
                 list.append("U\t").append(flat(text)).append('\t').append(flat(click.getValue())).append('\n');
             } else if (click != null && click.getAction() == ClickEvent.Action.RUN_COMMAND) {
                 list.append("C\t").append(flat(click.getValue())).append('\n');
             }
+            //#endif
             return Optional.empty();
         }, Style.EMPTY);
         return list.toString();

@@ -3,5 +3,8 @@ pluginManagement {
         maven { url = 'https://maven.fabricmc.net/' }
         gradlePluginPortal()
     }
+    plugins {
+        id 'fabric-loom' version "${settings.ext.has('loomVersion') ? settings.ext.loomVersion : '1.10-SNAPSHOT'}"
+    }
 }
 rootProject.name = 'rusting-1.21.1'

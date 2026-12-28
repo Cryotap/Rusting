@@ -84,7 +84,11 @@ final class Tweaks {
             warnings.add(in.warning());
         }
         if (in.ping()) {
+            //#if >=26.4
             mc.getSoundManager().play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.EXPERIENCE_ORB_PICKUP), 1.0f, 0.25f));
+            //#else
+            //- mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0f));
+            //#endif
         }
         return !in.hide();
     }
@@ -99,8 +103,13 @@ final class Tweaks {
             } else if (click instanceof ClickEvent.RunCommand run) {
                 list.append("C\t").append(flat(run.command())).append('\n');
             }
+            //#if >=26.4
             return Optional.<Boolean>empty();
         }, Boolean.TRUE, Style.EMPTY);
+            //#else
+            //- return Optional.empty();
+        //- }, Style.EMPTY);
+            //#endif
         return list.toString();
     }
 
@@ -133,7 +142,11 @@ final class Tweaks {
     private void tick(Minecraft mc) {
         warnings.forEach(w -> say("[Rusting] " + w));
         warnings.clear();
+        //#if >=26.2
         var screen = mc.gui.screen();
+        //#else
+        //- var screen = mc.screen;
+        //#endif
         boolean menu = screen instanceof TitleScreen || screen instanceof PauseScreen || screen instanceof RustingScreen;
         // never hold a setting while the player may be looking at it
         if (screen != null && !menu) {

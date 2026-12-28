@@ -70,8 +70,9 @@ pub fn build(mc: &str, jar: &Path, out: &Path) -> Result<(), String> {
     // must match the loader the jar was built against
     let loader = match mc {
         "1.21.1" => "0.16.14",
-        "26.4" => "0.20.1",
-        _ => return Err("the Android pack is built for 1.21.1 and 26.4".into()),
+        v if !crate::ui::BUILDS.contains(&v) => return Err(format!("there is no Rusting build for {v}")),
+        v if v.starts_with("1.") => "0.18.4",
+        _ => "0.20.1",
     };
     let client = std::fs::read(jar).map_err(|e| format!("{}: {e}", jar.display()))?;
 

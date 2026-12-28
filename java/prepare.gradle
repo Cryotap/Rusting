@@ -1,0 +1,61 @@
+// One source tree serves many game versions. Lines between `//#if >=X` (or `<X`),
+// `//#else` and `//#endif` are kept only for matching versions; inside a branch
+// that is off by default, lines start with `//- ` so editors ignore them.
+def number = { String v -> def p = v.tokenize('.').collect { it as int }; while (p.size() < 3) p << 0; p[0] * 10000 + p[1] * 100 + p[2] }
+def mc = project.mc
+def target = number(mc)
+def out = layout.buildDirectory.dir('prepared')
+
+def prepare = tasks.register('prepareSources') {
+    def roots = [file('src/main/java'), file('../common/src/main/java'), file('../shared/java')]
+    roots.each { inputs.dir it }
+    inputs.property 'mc', mc
+    outputs.dir out
+    doLast {
+        delete out
+        roots.each { root ->
+            fileTree(root).include('**/*.java').visit { entry ->
+                if (entry.directory) return
+                def stack = []
+                def lines = entry.file.readLines('UTF-8').collect { line ->
+                    def mark = line.trim()
+                    def test = mark =~ /^\/\/#if (>=|<)([\d.]+)$/
+                    if (test) {
+                        def yes = test[0][1] == '>=' ? target >= number(test[0][2]) : target < number(test[0][2])
+                        stack << yes
+                        return ''
+                    }
+                    if (mark == '//#else') { stack[-1] = !stack[-1]; return '' }
+                    if (mark == '//#endif') { stack.removeLast(); return '' }
+                    if (!stack.every()) return ''
+                    line = line.replaceFirst('//- ', '')
+                    // the class was renamed in 1.21.11; everything about it stayed the same
+                    return target >= number('1.21.11') ? line.replaceAll(/\bResourceLocation\b/, 'Identifier') : line
+                }
+                if (!stack.isEmpty()) throw new GradleException("unclosed //#if in ${entry.file}")
+                def to = out.get().file(entry.relativePath.pathString).asFile
+                to.parentFile.mkdirs()
+                to.setText(lines.join('\n') + '\n', 'UTF-8')
+            }
+        }
+    }
+}
+
+sourceSets.main.java.srcDirs = [out]
+tasks.named('compileJava') { dependsOn prepare }
+tasks.matching { it.name == 'sourcesJar' }.configureEach { dependsOn prepare }
+
+tasks.named('processResources') {
+    inputs.property 'mc', mc
+    filesMatching('fabric.mod.json') {
+        filter { it.replaceAll('"minecraft": "[^"]*"', '"minecraft": "' + mc + '"') }
+    }
+    if (target >= number('26.4')) {
+        // its class is compiled out above, so it must not be listed either
+        filesMatching('rusting.mixins.json') {
+            filter { it.contains('PlayerSkinMixin') ? null : it }
+        }
+    }
+    // the Rust libraries built by CI, laid out as natives/<os>-<arch>/
+    from('../../natives') { into 'natives' }
+}

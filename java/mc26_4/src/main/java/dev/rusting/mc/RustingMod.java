@@ -69,19 +69,36 @@ public final class RustingMod implements ClientModInitializer {
                 mc.stop();
                 return;
             }
+            //#if >=26.2
             if (mc.gui.screen() instanceof TitleScreen) {
                 client.openSettings(false);
                 mc.gui.setScreen(new RustingScreen(null));
             }
+            //#else
+            //- if (mc.screen instanceof TitleScreen) {
+                //- client.openSettings(false);
+                //- mc.setScreen(new RustingScreen(null));
+            //- }
+            //#endif
             while (menuKey.consumeClick()) {
                 client.openSettings(true);
+                //#if >=26.2
                 mc.gui.setScreen(new RustingScreen(null));
             }
             tick(mc);
+                //#else
+                //- mc.setScreen(new RustingScreen(null));
+            //- }
+            //- tick(mc);
+                //#endif
             vitalsNow = null;
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("rusting", "hud"),
+                //#if >=26.4
                 graphics -> hud(Minecraft.getInstance(), new GameCanvas(graphics)));
+                //#else
+                //- (graphics, delta) -> hud(Minecraft.getInstance(), new GameCanvas(graphics)));
+                //#endif
         // ends the current recording; this event can arrive on the network thread
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(client::flush));
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> client.flush());
@@ -89,7 +106,11 @@ public final class RustingMod implements ClientModInitializer {
 
     private static void hud(Minecraft mc, GameCanvas canvas) {
         LocalPlayer player = mc.player;
+        //#if >=26.2
         if (player == null || mc.level == null || mc.gui.hud.isHidden()) {
+        //#else
+        //- if (player == null || mc.level == null || mc.options.hideGui) {
+        //#endif
             return;
         }
         var o = mc.options;

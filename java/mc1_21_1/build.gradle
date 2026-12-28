@@ -1,24 +1,20 @@
 plugins {
-    id 'fabric-loom' version '1.10-SNAPSHOT'
+    id 'fabric-loom'
 }
 
 base.archivesName = 'rusting'
-version = '1.21.1'
+ext.mc = findProperty('mc') ?: '1.21.1'
+version = ext.mc
 
 dependencies {
-    minecraft 'com.mojang:minecraft:1.21.1'
+    minecraft "com.mojang:minecraft:${project.ext.mc}"
     mappings loom.officialMojangMappings()
-    modImplementation 'net.fabricmc:fabric-loader:0.16.14'
-    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.4+1.21.1'
+    modImplementation "net.fabricmc:fabric-loader:${findProperty('loader') ?: '0.16.14'}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${findProperty('api') ?: '0.116.4+1.21.1'}"
 }
 
-sourceSets.main.java.srcDir '../common/src/main/java'
+apply from: '../prepare.gradle'
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(21)
-}
-
-// the Rust libraries built by CI, laid out as natives/<os>-<arch>/
-processResources {
-    from('../../natives') { into 'natives' }
 }

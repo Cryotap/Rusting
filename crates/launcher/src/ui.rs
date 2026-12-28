@@ -15,7 +15,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PAGE: &str = include_str!("ui.html");
-const BUILDS: [&str; 2] = ["1.21.1", "26.4"];
+/// Every game version the release has a jar for, newest last.
+pub const BUILDS: [&str; 18] = [
+    "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11",
+    "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1",
+];
 
 #[derive(Default)]
 struct Status {
@@ -112,6 +116,9 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
     let mut say = |m: String| app.status().message = m;
     say("Checking mods".into());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut cfg = Config::load(&dir);
+    cfg.theme = Config::load(&root).theme;
+    cfg.save().map_err(|e| e.to_string())?;
     if !crate::client_jar(mc, &dir)? {
         return Err(format!("This download has no Rusting mod for {mc}; get the latest release"));
     }
@@ -169,11 +176,13 @@ fn state(app: &App, mc: &str) -> Json {
             ])
         })
         .collect();
-    let chosen = theme::ALL[cfg.as_ref().map_or(0, |c| c.theme)].id;
+    // one theme for the whole launcher, whichever version is selected
+    let chosen = theme::ALL[profile::home().map_or(0, |h| Config::load(&h.join(".rusting")).theme)].id;
     let s = app.status();
     object(vec![
         ("theme", text(chosen)),
         ("themes", Json::Arr(themes)),
+        ("versions", Json::Arr(BUILDS.iter().map(|v| text(v)).collect())),
         ("message", text(&s.message)),
         ("link", text(&s.link)),
         ("player", text(&s.player)),
@@ -255,10 +264,12 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         }
         ("POST", "/api/theme") => {
             if let (Some(id), Ok(home)) = (r.query.get("id"), profile::home()) {
-                // one choice for the launcher and every installed version of the client
-                for build in BUILDS {
-                    let dir = home.join(".rusting").join(build);
-                    let _ = std::fs::create_dir_all(&dir);
+                // the launcher keeps the choice; versions already set up follow it now,
+                // and new ones pick it up when first played
+                let root = home.join(".rusting");
+                let installed = BUILDS.iter().map(|v| root.join(v)).filter(|d| d.is_dir());
+                let _ = std::fs::create_dir_all(&root);
+                for dir in installed.chain([root.clone()]) {
                     let mut cfg = Config::load(&dir);
                     cfg.theme = theme::index_of(id);
                     if let Err(e) = cfg.save() {

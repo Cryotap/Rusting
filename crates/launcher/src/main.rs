@@ -40,9 +40,7 @@ fn instance(mc: &str) -> Result<PathBuf, String> {
 /// False when this download does not include a jar for that version.
 fn client_jar(mc: &str, into: &Path) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    // one build covers every 26.4.x patch
-    let build = if mc.starts_with("26.4") { "26.4" } else { mc };
-    let name = format!("rusting-{build}.jar");
+    let name = format!("rusting-{mc}.jar");
     let source = exe.parent().map(|p| p.join(&name)).filter(|p| p.is_file());
     let mods = into.join("mods");
     std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;

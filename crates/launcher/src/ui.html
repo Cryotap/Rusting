@@ -20,9 +20,7 @@
   main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5rem;text-align:center;padding:1rem}
   h1{font-weight:200;font-size:5rem;line-height:1;letter-spacing:.34em;text-indent:.34em}
   h1+p{color:var(--accent);letter-spacing:.8em;text-indent:.8em;font-size:.9rem;margin-top:-.8rem}
-  .versions{display:flex;gap:.3rem;padding:.3rem;border:1px solid #ffffff1c;border-radius:99px;background:#00000030}
-  .versions button{padding:.45rem 1.6rem;border-radius:99px;color:#ffffff90}
-  .versions button[aria-pressed=true]{background:#ffffff1f;color:#fff}
+  #versions{padding:.55rem 1.4rem;border-radius:99px;border:1px solid #ffffff1c;background:var(--base);color:#fff;font:inherit;cursor:pointer}
   #play{display:flex;align-items:center;justify-content:center;gap:1rem;min-width:18rem;padding:1.1rem 3rem;border-radius:99px;
     background:var(--accent);color:#0c0a09;font-size:1.5rem;font-weight:600;letter-spacing:.16em;box-shadow:0 .6rem 3rem -1rem var(--accent);transition:transform .15s}
   #play::before{content:"";border:.55rem solid transparent;border-left:.85rem solid currentColor;margin-right:-.55rem}
@@ -58,7 +56,7 @@
 <main>
   <h1>RUSTING</h1>
   <p>CLIENT</p>
-  <div class="versions" id="versions"></div>
+  <select id="versions" aria-label="Minecraft version"></select>
   <button id="play">PLAY</button>
   <p id="message" role="status"></p>
   <a id="link" target="_blank" rel="noreferrer" hidden>No sign-in window? Open it in your browser</a>
@@ -98,6 +96,12 @@
     $("link").hidden = !s.link.startsWith("https://login.microsoftonline.com/");
     if (!$("link").hidden) $("link").href = s.link;
     paint(s);
+    if (!$("versions").length) {
+      // newest first
+      $("versions").append(...[...s.versions].reverse().map(v => make("option", { value: v, textContent: `Minecraft ${v}` })));
+      $("versions").value = version;
+    }
+    $("versions").disabled = s.busy || s.playing;
     const signature = JSON.stringify(s.mods);
     if (signature === drawn) return;
     drawn = signature;
@@ -126,17 +130,11 @@
     }));
   }
 
-  for (const v of ["1.21.1", "26.4"]) {
-    const b = make("button", { textContent: v });
-    b.setAttribute("aria-pressed", v === version);
-    b.onclick = () => {
-      version = v;
-      drawn = "";
-      for (const other of $("versions").children) other.setAttribute("aria-pressed", other === b);
-      call("GET", "state");
-    };
-    $("versions").append(b);
-  }
+  $("versions").onchange = () => {
+    version = $("versions").value;
+    drawn = "";
+    call("GET", "state");
+  };
   for (const tab of document.querySelectorAll("[data-panel]")) {
     tab.onclick = () => {
       const open = $(tab.dataset.panel).hidden;

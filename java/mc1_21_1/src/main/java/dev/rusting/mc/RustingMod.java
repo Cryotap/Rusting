@@ -23,7 +23,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
+//#if >=1.21.2
+//#else
 import org.joml.Vector3f;
+//#endif
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.LoggerFactory;
 
@@ -51,19 +54,39 @@ public final class RustingMod implements ClientModInitializer {
             return;
         }
         KeyMapping menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                //#if >=1.21.9
+                //- "key.rusting.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC));
+                //#else
                 "key.rusting.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.rusting"));
+                //#endif
 
         zoomKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                //#if >=1.21.9
+                //- "key.rusting.zoom", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyMapping.Category.MISC));
+                //#else
                 "key.rusting.zoom", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C, "category.rusting"));
+                //#endif
         stopwatchKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                //#if >=1.21.9
+                //- "key.rusting.stopwatch", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, KeyMapping.Category.MISC));
+                //#else
                 "key.rusting.stopwatch", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.rusting"));
+                //#endif
         bookmarkKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                //#if >=1.21.9
+                //- "key.rusting.bookmark", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, KeyMapping.Category.MISC));
+                //#else
                 "key.rusting.bookmark", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, "category.rusting"));
+                //#endif
 
         Tweaks.register(client);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             client.identify(mc.getUser().getProfileId());
+            //#if >=1.21.9
+            //- client.checkAccount(mc.isDemo(), serverId -> mc.services().sessionService().joinServer(
+            //#else
             client.checkAccount(mc.isDemo(), serverId -> mc.getMinecraftSessionService().joinServer(
+            //#endif
                     mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId));
             // covers quick-play launches that skip the title screen
             if (client.refused() && mc.level != null) {
@@ -178,7 +201,11 @@ public final class RustingMod implements ClientModInitializer {
                 ? Math.max(0, chest.getMaxDamage() - chest.getDamageValue() - 1) : -1;
         Runtime runtime = Runtime.getRuntime();
         String biome = mc.level.getBiome(player.blockPosition()).unwrapKey()
+                //#if >=1.21.11
+                //- .map(k -> k.identifier().getPath()).orElse("");
+                //#else
                 .map(k -> k.location().getPath()).orElse("");
+                //#endif
         return new Client.Kit(player.experienceLevel, player.experienceProgress, held, torches, pearls, rockets,
                 gapples, glide, mc.level.isRaining(), mc.level.isThundering(), player.isSleeping(),
                 player.getOffhandItem().getItem() == Items.TOTEM_OF_UNDYING,
@@ -200,13 +227,21 @@ public final class RustingMod implements ClientModInitializer {
         }
         var level = mc.level;
         client.tick(!mc.options.getCameraType().isFirstPerson(), actors, mc.getUser().getName(),
+                //#if >=1.21.9
+                //- serverId -> mc.services().sessionService().joinServer(
+                //#else
                 serverId -> mc.getMinecraftSessionService().joinServer(
+                //#endif
                         mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId),
                 new dev.rusting.Canvas() {
                     @Override
                     public void particle(double x, double y, double z, int rgb, float scale) {
+                        //#if >=1.21.2
+                        //- level.addParticle(new DustParticleOptions(rgb, scale), x, y, z, 0, 0, 0);
+                        //#else
                         Vector3f color = new Vector3f((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f);
                         level.addParticle(new DustParticleOptions(color, scale), x, y, z, 0, 0, 0);
+                        //#endif
                     }
                 });
     }

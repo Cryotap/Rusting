@@ -9,12 +9,12 @@ Microsoft.
 
 ## What works where
 
-| Part | 1.21.1 | 26.4.x | 1.21.2 - 1.21.11, 26.1 - 26.3 |
-|---|---|---|---|
-| Launcher installs the third-party mods | yes | yes | yes |
-| Rusting menu, HUD, cosmetics, ghost replay | yes | yes | not yet |
-| Zoom and hurt shake (untested in game) | yes | yes | no |
-| Textured cloak and local skin.png | yes | not yet | no |
+| Part | 1.21.1 - 1.21.11, 26.1 - 26.3 | 26.4.x |
+|---|---|---|
+| Launcher installs the third-party mods | yes | yes |
+| Rusting menu, HUD, particle cosmetics, ghost replay | yes | yes |
+| Zoom and hurt shake | yes | yes |
+| Textured cloak and local skin.png | yes | not yet |
 
 A third-party mod is only installed if its author has published a Fabric build
 for your version. The launcher lists anything it had to skip.
@@ -177,7 +177,7 @@ every server sets its own rules and they change. Check before you turn one on.
 
 ## Cosmetics for other players
 
-Halo, crown, wings, trail and (1.21.1) cloak. To let Rusting users see each
+Halo, crown, wings, trail and cloak (not yet on 26.4). To let Rusting users see each
 other, run the small server behind a TLS reverse proxy (Caddy, nginx):
 
     cargo run --release -p rusting-sync
