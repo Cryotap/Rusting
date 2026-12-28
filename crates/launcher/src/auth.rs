@@ -3,6 +3,7 @@
 
 use crate::net;
 use rusting_core::json::Json;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
@@ -79,7 +80,7 @@ fn field(j: &Json, key: &str) -> Result<String, String> {
 /// Opens Microsoft's own sign-in page and waits for the browser to come back to
 /// this computer. PKCE means an intercepted reply is useless to anyone else.
 /// `open` returns the window's process when it opened one that we may close.
-pub fn browser_login(open: &mut dyn FnMut(&str) -> Option<Child>) -> Result<Session, String> {
+pub fn browser_login(cancel: &AtomicBool, open: &mut dyn FnMut(&str) -> Option<Child>) -> Result<Session, String> {
     let id = client_id()?;
     let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
@@ -97,7 +98,7 @@ pub fn browser_login(open: &mut dyn FnMut(&str) -> Option<Child>) -> Result<Sess
          &state={state}&code_challenge={}&code_challenge_method=S256&prompt=select_account",
         challenge(&verifier)
     ));
-    let code = wait_for_code(&listeners, &state, &mut window);
+    let code = wait_for_code(&listeners, &state, &mut window, cancel);
     if let Some(mut child) = window {
         if code.is_ok() {
             // long enough to read that it worked
@@ -120,7 +121,7 @@ pub fn browser_login(open: &mut dyn FnMut(&str) -> Option<Child>) -> Result<Sess
     minecraft(&answer)
 }
 
-fn wait_for_code(listeners: &[TcpListener], state: &str, window: &mut Option<Child>) -> Result<String, String> {
+fn wait_for_code(listeners: &[TcpListener], state: &str, window: &mut Option<Child>, cancel: &AtomicBool) -> Result<String, String> {
     let opened = Instant::now();
     let deadline = opened + Duration::from_secs(300);
     while Instant::now() < deadline {
@@ -151,6 +152,9 @@ fn wait_for_code(listeners: &[TcpListener], state: &str, window: &mut Option<Chi
                 return Err("the sign-in window was closed".into());
             }
             *window = None;
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Sign-in cancelled".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -273,7 +277,7 @@ fn minecraft(microsoft: &Json) -> Result<Session, String> {
     let request = obj(vec![("identityToken", text(&format!("XBL3.0 x={hash};{}", field(&xsts, "Token")?)))]);
     let login = reply("https://api.minecraftservices.com/authentication/login_with_xbox", &json, Some(&request.dump()))?;
     let access_token = field(&login, "access_token")
-        .map_err(|_| "Minecraft refused the sign-in. Mojang has to approve a new app before it can be used.")?;
+        .map_err(|_| "Your Microsoft sign-in worked, but Mojang has not approved Rusting yet, so Minecraft turned it down.")?;
     let bearer = [format!("Authorization: Bearer {access_token}")];
     let profile = reply("https://api.minecraftservices.com/minecraft/profile", &bearer, None)?;
     let name = field(&profile, "name").map_err(|_| "this account does not own Minecraft: Java Edition")?;

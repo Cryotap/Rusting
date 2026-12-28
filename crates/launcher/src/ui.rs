@@ -28,6 +28,9 @@ struct Status {
     player: String,
     busy: bool,
     playing: bool,
+    signing_in: bool,
+    /// Where the sign-in window belongs, as the launcher page measured it.
+    at: Option<(i32, i32)>,
 }
 
 struct App {
@@ -37,6 +40,7 @@ struct App {
     opened: AtomicBool,
     status: Mutex<Status>,
     seen: Mutex<Instant>,
+    cancel: AtomicBool,
 }
 
 /// 256 bits from the operating system, as hex.
@@ -79,6 +83,7 @@ impl App {
             s.busy = true;
             s.message = "Working".into();
         }
+        self.cancel.store(false, Ordering::SeqCst);
         let app = Arc::clone(self);
         std::thread::spawn(move || {
             let outcome = work(&app);
@@ -94,13 +99,20 @@ fn sign_in(app: &App) -> Result<auth::Session, String> {
     if auth::signed_in() {
         return auth::resume();
     }
-    auth::browser_login(&mut |url| {
+    let outcome = auth::browser_login(&app.cancel, &mut |url| {
         let mut s = app.status();
         s.link = url.into();
+        s.signing_in = true;
         s.message = "Sign in using the window that just opened".into();
+        let at = s.at;
         drop(s);
-        sign_in_window(url)
-    })
+        sign_in_window(url, at)
+    });
+    let mut s = app.status();
+    s.signing_in = false;
+    s.link.clear();
+    drop(s);
+    outcome
 }
 
 fn play(app: &App, mc: &str) -> Result<String, String> {
@@ -188,6 +200,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("player", text(&s.player)),
         ("busy", Json::Bool(s.busy)),
         ("playing", Json::Bool(s.playing)),
+        ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
         ("mods", Json::Arr(mods)),
     ])
@@ -250,8 +263,12 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
     }
     *app.seen.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
     let mc = r.query.get("v").and_then(|v| BUILDS.iter().find(|b| *b == v)).copied().unwrap_or(BUILDS[0]);
+    if let Some(at) = position(&r.query) {
+        app.status().at = Some(at);
+    }
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/api/state") => {}
+        ("POST", "/api/cancel") => app.cancel.store(true, Ordering::SeqCst),
         ("POST", "/api/play") => app.job(move |a| play(a, mc)),
         ("POST", "/api/signin") => app.job(|a| {
             let who = sign_in(a)?;
@@ -319,6 +336,12 @@ fn serve(app: Arc<App>, mut stream: TcpStream) {
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body.as_bytes()));
 }
 
+fn position(query: &BTreeMap<String, String>) -> Option<(i32, i32)> {
+    // screens left of or above the main one have negative coordinates
+    let read = |k: &str| query.get(k)?.parse::<i32>().ok().filter(|n| (-20_000..=20_000).contains(n));
+    Some((read("x")?, read("y")?))
+}
+
 /// Browsers that can show a page as a plain window.
 fn app_browsers() -> &'static [&'static str] {
     if cfg!(windows) {
@@ -354,12 +377,25 @@ fn app_window(url: &str, data: &std::path::Path, extra: &[&str]) -> Option<Child
 
 /// A small window over the launcher for Microsoft's sign-in page. Falls back to
 /// the usual browser where no suitable one is installed.
-pub fn sign_in_window(url: &str) -> Option<Child> {
+pub fn sign_in_window(url: &str, at: Option<(i32, i32)>) -> Option<Child> {
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
         return None;
     }
-    let flags = ["--window-size=500,700", "--disable-background-mode", "--disable-sync", "--hide-crash-restore-bubble"];
-    let window = auth::window_dir().ok().and_then(|dir| app_window(url, &dir, &flags));
+    // a sign-in form has no use for the graphics card
+    let mut flags = vec![
+        "--window-size=500,700",
+        "--disable-gpu",
+        "--disable-background-mode",
+        "--disable-sync",
+        "--hide-crash-restore-bubble",
+    ];
+    let position = at.map(|(x, y)| format!("--window-position={x},{y}"));
+    flags.extend(position.as_deref());
+    let window = auth::window_dir().ok().and_then(|dir| {
+        // the browser saves where its window was last and would put it back there
+        let _ = std::fs::remove_file(dir.join("Default").join("Preferences"));
+        app_window(url, &dir, &flags)
+    });
     if window.is_none() {
         open_browser(url);
     }
@@ -401,6 +437,7 @@ pub fn run() -> Result<(), String> {
         opened: AtomicBool::new(false),
         status: Mutex::new(Status { message: "Ready".into(), ..Status::default() }),
         seen: Mutex::new(Instant::now()),
+        cancel: AtomicBool::new(false),
     });
     let url = format!("http://{host}/?k={}", app.open_key);
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {

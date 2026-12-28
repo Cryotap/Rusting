@@ -112,9 +112,9 @@ fn play(mc: &str) -> Result<(), String> {
     let who = if auth::signed_in() {
         auth::resume()?
     } else {
-        auth::browser_login(&mut |url| {
+        auth::browser_login(&Default::default(), &mut |url| {
             println!("Sign in using the window that opens. If none does, visit:\n{url}");
-            ui::sign_in_window(url)
+            ui::sign_in_window(url, None)
         })?
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

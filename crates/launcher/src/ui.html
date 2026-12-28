@@ -28,6 +28,8 @@
   #play:disabled{opacity:.45;cursor:default;transform:none}
   #message{color:#ffffffa0;min-height:1.5em}
   #link:not([hidden]){color:var(--accent);text-decoration:underline}
+  #cancel{color:#ffffffa0;text-decoration:underline}
+  body.still::before,body.still::after{animation-play-state:paused}
   footer{color:#ffffff55;font-size:.75rem}
   nav{display:flex;gap:.8rem}
   nav button{padding:.5rem 1.4rem;border-radius:99px;background:#ffffff12;color:#fff;font-size:.95rem}
@@ -59,6 +61,7 @@
   <select id="versions" aria-label="Minecraft version"></select>
   <button id="play">PLAY</button>
   <p id="message" role="status"></p>
+  <button id="cancel" hidden>Cancel sign-in</button>
   <a id="link" target="_blank" rel="noreferrer" hidden>No sign-in window? Open it in your browser</a>
 </main>
 <div class="panel" id="mods" hidden></div>
@@ -76,11 +79,14 @@
   history.replaceState(null, "", "/");
   const $ = id => document.getElementById(id);
   const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
-  let version = "1.21.1", last = null, drawn = "", painted = "";
+  let version = "1.21.1", last = null, drawn = "", painted = "", resting = false;
 
   async function call(method, path, extra = "") {
     try {
-      const reply = await fetch(`/api/${path}?v=${version}${extra}`, { method, headers: { "X-Rusting": key } });
+      // centre of this window, where the sign-in window should open
+      const x = Math.round(window.screenX + (window.outerWidth - 500) / 2);
+      const y = Math.round(window.screenY + Math.max(0, (window.outerHeight - 700) / 2));
+      const reply = await fetch(`/api/${path}?v=${version}&x=${x}&y=${y}${extra}`, { method, headers: { "X-Rusting": key } });
       if (reply.ok) render(await reply.json());
     } catch {
       $("message").textContent = "The launcher has closed. Open it again.";
@@ -96,6 +102,9 @@
     $("link").hidden = !s.link.startsWith("https://login.microsoftonline.com/");
     if (!$("link").hidden) $("link").href = s.link;
     paint(s);
+    $("cancel").hidden = !s.signingIn;
+    resting = s.signingIn || s.playing;
+    rest();
     if (!$("versions").length) {
       // newest first
       $("versions").append(...[...s.versions].reverse().map(v => make("option", { value: v, textContent: `Minecraft ${v}` })));
@@ -114,6 +123,13 @@
       return row;
     }));
   }
+
+  // the moving background costs graphics time, so it stops when nobody is watching it
+  function rest() {
+    document.body.classList.toggle("still", resting || !document.hasFocus());
+  }
+  addEventListener("focus", rest);
+  addEventListener("blur", rest);
 
   function paint(s) {
     if (s.theme === painted) return;
@@ -146,6 +162,7 @@
     };
   }
   $("play").onclick = () => call("POST", "play");
+  $("cancel").onclick = () => call("POST", "cancel");
   $("account").onclick = () => call("POST", last?.signedIn ? "signout" : "signin");
   $("quit").onclick = async () => {
     await call("POST", "quit");
