@@ -38,7 +38,11 @@
   nav button:hover,nav button[aria-expanded=true]{background:#ffffff26}
   .panel{position:fixed;left:50%;bottom:5.5rem;transform:translateX(-50%);width:min(52rem,92vw);max-height:68vh;overflow:auto;padding:1.2rem;border-radius:1.2rem;
     background:color-mix(in srgb,var(--base) 88%,#fff);border:1px solid #ffffff1f;box-shadow:0 1rem 4rem #000a}
-  #mods,#cosmetics{display:grid;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr));gap:.5rem}
+  #mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr));gap:.5rem}
+  #cosmetics{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr);gap:.8rem;height:68vh;overflow:hidden}
+  #wear{display:flex;flex-direction:column;gap:.5rem;overflow:auto;text-align:left}
+  #wear label[aria-current=true]{outline:1px solid var(--accent)}
+  #stage{width:100%;height:100%;min-height:0;border-radius:.8rem;background:#00000040;cursor:grab;touch-action:none}
   #mods[hidden],#cosmetics[hidden],#themes[hidden]{display:none}
   label{display:flex;gap:.8rem;align-items:center;padding:.7rem .9rem;border-radius:.8rem;background:#ffffff0a;cursor:pointer}
   label span{flex:1}
@@ -67,7 +71,11 @@
   <a id="link" target="_blank" rel="noreferrer" hidden>No sign-in window? Open it in your browser</a>
 </main>
 <div class="panel" id="mods" hidden></div>
-<div class="panel" id="cosmetics" hidden></div>
+<div class="panel" id="cosmetics" hidden>
+  <p id="about">Wearing a cosmetic adds a small hidden code to your Minecraft skin so other Rusting players can see it. 'Let Rusting players see mine' turns that off.</p>
+  <div id="wear"></div>
+  <canvas id="stage" aria-label="Animated 3D preview. Drag to turn."></canvas>
+</div>
 <div class="panel" id="themes" hidden></div>
 <footer>
   <nav>
@@ -133,8 +141,11 @@
     const signature = JSON.stringify(s.cosmetics);
     if (signature === dressed) return;
     dressed = signature;
-    $("cosmetics").replaceChildren(make("p", { id: "about", textContent: "Wearing a cosmetic adds a small hidden code to your Minecraft skin so other Rusting players can see it. 'Let Rusting players see mine' turns that off." }), ...s.cosmetics.map(item => {
+    $("wear").replaceChildren(...s.cosmetics.map(item => {
       const row = make("label"), name = make("span", { textContent: item.name });
+      row.dataset.id = item.id;
+      // pointing at a row or tabbing to it shows it on the figure
+      row.onpointerenter = row.onfocusin = row.onclick = () => show(item.id);
       if (item.price) {
         const buy = make("button", { className: "buy", textContent: item.price });
         buy.onclick = () => call("POST", "buy", `&id=${item.id}`);
@@ -146,7 +157,109 @@
       row.append(name, box, knob);
       return row;
     }));
+    mark();
   }
+
+  const clips = new Map();
+  let shown = "halo", turned = 0, held = null, spinning = false;
+  // worn on the back, so these are shown from behind
+  const facing = { wings: 3.3, cape: 2.7, tail: 2.3, trail: 2.2 };
+  const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+  function mark() {
+    for (const row of $("wear").children) row.setAttribute("aria-current", row.dataset.id === shown);
+  }
+
+  async function show(id) {
+    // these two change no shape, so the figure stays as it was
+    if (id === "skin" || id === "share") return;
+    if (shown !== id) turned = 0;
+    shown = id;
+    mark();
+    if (!clips.has(id)) {
+      clips.set(id, []);
+      try {
+        const reply = await fetch(`/api/preview?id=${id}`, { headers: { "X-Rusting": key } });
+        clips.set(id, (await reply.json()).frames);
+      } catch {
+        clips.delete(id);
+      }
+    }
+    spin();
+  }
+
+  // one quad is colour, glow, normal (3) and four corners (12)
+  function draw(time) {
+    const canvas = $("stage");
+    if ($("cosmetics").hidden) {
+      spinning = false;
+      return;
+    }
+    requestAnimationFrame(draw);
+    const frames = clips.get(shown);
+    if (!frames?.length) return;
+    const ratio = devicePixelRatio || 1;
+    const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
+    const pen = canvas.getContext("2d");
+    pen.clearRect(0, 0, w, h);
+    // frames are a tenth of a second apart
+    const at = calm ? 0 : (time / 100) % frames.length;
+    const now = frames[Math.floor(at)], next = frames[(Math.floor(at) + 1) % frames.length], mix = at % 1;
+    const angle = (facing[shown] ?? 0.4) + turned + (held === null && !calm ? Math.sin(time / 2600) * 0.7 : 0);
+    const sin = Math.sin(angle), cos = Math.cos(angle), scale = Math.min(w / 46, h / 48);
+    const faces = [];
+    for (let q = 0; q < now.length; q += 17) {
+      const nx = now[q + 2] / 100, ny = now[q + 3] / 100, nz = now[q + 4] / 100;
+      const near = nz * cos - nx * sin;
+      if (near <= 0) continue;
+      // blend towards the next frame unless the piece has jumped, as a particle restarting does
+      let blend = now.length === next.length ? mix : 0;
+      for (let k = q + 5; blend && k < q + 17; k++) if (Math.abs(next[k] - now[k]) > 128) blend = 0;
+      const points = [];
+      let depth = 0;
+      for (let c = 0; c < 4; c++) {
+        const k = q + 5 + c * 3;
+        const x = (now[k] + (next[k] - now[k]) * blend || 0) / 16;
+        const y = (now[k + 1] + (next[k + 1] - now[k + 1]) * blend || 0) / 16;
+        const z = (now[k + 2] + (next[k + 2] - now[k + 2]) * blend || 0) / 16;
+        points.push(w / 2 + (x * cos + z * sin) * scale, h / 2 - (y - 19) * scale);
+        depth += z * cos - x * sin;
+      }
+      const sun = Math.max(0, (nx * cos + nz * sin) * 0.35 + ny * 0.6 + near * 0.72);
+      const light = now[q + 1] ? 1 : 0.55 + 0.45 * sun;
+      const rgb = now[q];
+      faces.push({ depth, points, colour: `rgb(${(rgb >> 16) * light},${((rgb >> 8) & 255) * light},${(rgb & 255) * light})` });
+    }
+    faces.sort((a, b) => a.depth - b.depth);
+    for (const { points, colour } of faces) {
+      pen.fillStyle = pen.strokeStyle = colour;
+      pen.beginPath();
+      pen.moveTo(points[0], points[1]);
+      for (let i = 2; i < 8; i += 2) pen.lineTo(points[i], points[i + 1]);
+      pen.closePath();
+      pen.fill();
+      // closes the hairline gaps between neighbouring faces
+      pen.stroke();
+    }
+  }
+
+  function spin() {
+    if (spinning || $("cosmetics").hidden) return;
+    spinning = true;
+    requestAnimationFrame(draw);
+  }
+
+  $("stage").onpointerdown = e => {
+    held = e.clientX;
+    $("stage").setPointerCapture(e.pointerId);
+  };
+  $("stage").onpointermove = e => {
+    if (held === null) return;
+    turned += (e.clientX - held) / 90;
+    held = e.clientX;
+  };
+  $("stage").onpointerup = $("stage").onpointercancel = () => held = null;
 
   // the moving background costs graphics time, so it stops when nobody is watching it
   function rest() {
@@ -179,10 +292,11 @@
     tab.onclick = () => {
       const open = $(tab.dataset.panel).hidden;
       for (const other of document.querySelectorAll("[data-panel]")) {
-        const shown = other === tab && open;
-        $(other.dataset.panel).hidden = !shown;
-        other.setAttribute("aria-expanded", shown);
+        const visible = other === tab && open;
+        $(other.dataset.panel).hidden = !visible;
+        other.setAttribute("aria-expanded", visible);
       }
+      if (open && tab.dataset.panel === "cosmetics") show(shown);
     };
   }
   $("play").onclick = () => call("POST", "play");

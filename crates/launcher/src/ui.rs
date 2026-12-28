@@ -5,7 +5,7 @@
 use crate::{auth, game, mods, net, profile};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
-use rusting_core::{cosmetics, modules, theme, thirdparty};
+use rusting_core::{cosmetics, model, modules, theme, thirdparty};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -179,6 +179,42 @@ fn wardrobe(root: &std::path::Path, mc: &str) -> Config {
 
 fn is_cosmetic(m: &modules::Module) -> bool {
     matches!(m.tab, modules::Tab::Cosmetics)
+}
+
+/// What the preview shows for a cosmetic: its bit, and whether to raise the skin.
+fn previewed(id: &str) -> Option<(u16, bool)> {
+    let i = modules::ALL.iter().position(|m| m.id == id && is_cosmetic(m))?;
+    if i == modules::LAYERS {
+        return Some((0, true));
+    }
+    cosmetics::WORN.iter().position(|&w| w == i).map(|bit| (1 << bit, false))
+}
+
+/// One loop of the figure wearing it. Each quad is colour, glow, the normal in
+/// hundredths and four corners in sixteenths of a pixel. Something that does not
+/// move is sent as a single frame.
+fn preview(id: &str) -> String {
+    let Some((mask, layers)) = previewed(id) else {
+        return r#"{"frames":[]}"#.into();
+    };
+    let frame = |ticks: f32| {
+        let mut out = Vec::new();
+        for q in model::preview(mask, layers, ticks) {
+            out.push(q.rgb as i32);
+            out.push(i32::from(q.glow));
+            out.extend(q.normal.iter().map(|n| (n * 100.0).round() as i32));
+            out.extend(q.corners.iter().flatten().map(|c| (c * 16.0).round() as i32));
+        }
+        let numbers: Vec<String> = out.iter().map(i32::to_string).collect();
+        format!("[{}]", numbers.join(","))
+    };
+    let first = frame(0.0);
+    let still = [2.0, 34.0].iter().all(|&t| frame(t) == first);
+    let mut frames = vec![first];
+    if !still {
+        frames.extend((1..model::LOOP as usize / 2).map(|i| frame(i as f32 * 2.0)));
+    }
+    format!(r#"{{"frames":[{}]}}"#, frames.join(","))
 }
 
 /// A choice made in the launcher applies to every version.
@@ -364,6 +400,7 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
     }
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/api/state") => {}
+        ("GET", "/api/preview") => return (200, JSON, preview(r.query.get("id").map_or("", String::as_str))),
         ("POST", "/api/cancel") => app.cancel.store(true, Ordering::SeqCst),
         ("POST", "/api/play") => app.job(move |a| play(a, mc)),
         ("POST", "/api/signin") => app.job(|a| {

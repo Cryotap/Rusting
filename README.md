@@ -12,9 +12,9 @@ Microsoft.
 | Part | 1.21.1 - 1.21.11, 26.1 - 26.3 | 26.4.x |
 |---|---|---|
 | Launcher installs the third-party mods | yes | yes |
-| Rusting menu, HUD, particle cosmetics, ghost replay | yes | yes |
+| Rusting menu, HUD, 3D animated cosmetics and cloak, ghost replay | yes | yes |
 | Zoom and hurt shake | yes | yes |
-| Textured cloak and local skin.png | yes | not yet |
+| Local skin.png | yes | not yet |
 
 A third-party mod is only installed if its author has published a Fabric build
 for your version. The launcher lists anything it had to skip.
@@ -124,6 +124,16 @@ All off until you switch them on.
   repeat spam, hide join and advancement messages, mention sound, shorthand
   such as `:shrug:`, and a guard for mistyped commands. A guarded message goes through if you send it again.
 
+## Guards and chat commands
+
+Under Assist. A guard only cancels a click of your own; sneak to do it anyway.
+
+* **Tool saver:** stops using a tool with one use left.
+* **Pet, villager, crop and chest guard:** no hitting your pets or villagers, no
+  breaking unripe crops or chests by accident.
+* **Commands:** `.help`, `.calc`, `.wp` (waypoints with a beacon), `.timer`,
+  `.todo`. They are answered on your machine and never sent to the server.
+
 ## Safety mods
 
 On by default.
@@ -145,6 +155,10 @@ sleep reminder, phantom warning, weather, ore height guide, chunk position,
 biome, bed finder, off hand totem alert, memory use.
 
 ## Cosmetics
+
+The cosmetics are solid 3D models that move with your body, and the launcher's
+Cosmetics page shows each one animated. **3D skin layers** raises the outer
+layer of skins so hair and jackets have depth.
 
 Halo, crown, wings and the other older cosmetics are free. Top hat, iron mask,
 scarlet scarf, moth pet and frost aura are paid. No server of our own is needed.
