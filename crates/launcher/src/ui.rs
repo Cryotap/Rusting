@@ -7,9 +7,9 @@ use rusting_core::json::Json;
 use rusting_core::state::Config;
 use rusting_core::{theme, thirdparty};
 use std::collections::BTreeMap;
-use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -35,15 +35,29 @@ struct App {
     seen: Mutex<Instant>,
 }
 
+/// 256 bits from the operating system, as hex.
 pub fn secret() -> String {
-    // RandomState is keyed from the operating system's random source
-    (0..4)
-        .map(|i| {
-            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-            h.write_u8(i);
-            format!("{:016x}", h.finish())
-        })
-        .collect()
+    let mut bytes = [0u8; 32];
+    fill_random(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(unix)]
+fn fill_random(out: &mut [u8]) {
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(out))
+        .expect("no random source");
+}
+
+#[cfg(windows)]
+fn fill_random(out: &mut [u8]) {
+    #[link(name = "bcrypt")]
+    extern "system" {
+        fn BCryptGenRandom(algorithm: *mut std::ffi::c_void, buffer: *mut u8, length: u32, flags: u32) -> i32;
+    }
+    // flag 2: the system's preferred generator
+    let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), out.as_mut_ptr(), out.len() as u32, 2) };
+    assert_eq!(status, 0, "no random source");
 }
 
 impl App {
@@ -79,9 +93,9 @@ fn sign_in(app: &App) -> Result<auth::Session, String> {
     auth::browser_login(&mut |url| {
         let mut s = app.status();
         s.link = url.into();
-        s.message = "Choose your account in the browser".into();
+        s.message = "Sign in using the window that just opened".into();
         drop(s);
-        open_browser(url);
+        sign_in_window(url)
     })
 }
 
@@ -98,8 +112,10 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
     let mut say = |m: String| app.status().message = m;
     say("Checking mods".into());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    crate::client_jar(mc, &dir)?;
-    mods::sync(&dir, mc)?;
+    if !crate::client_jar(mc, &dir)? {
+        return Err(format!("This download has no Rusting mod for {mc}; get the latest release"));
+    }
+    let skipped = mods::sync(&dir, mc)?;
     let ready = game::install(mc, &root, &mut say)?;
     say("Starting Minecraft".into());
     let mut child = game::start(&ready, mc, &dir, &who)?;
@@ -107,7 +123,11 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
         let mut s = app.status();
         s.playing = true;
         s.busy = false;
-        s.message = "Minecraft is running".into();
+        s.message = if skipped.is_empty() {
+            "Minecraft is running".into()
+        } else {
+            format!("Minecraft is running without {}", skipped.join(", "))
+        };
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     app.status().playing = false;
@@ -288,9 +308,9 @@ fn serve(app: Arc<App>, mut stream: TcpStream) {
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body.as_bytes()));
 }
 
-/// An app window without tabs or address bar where the browser offers one.
-fn open_window(url: &str) {
-    let candidates: &[&str] = if cfg!(windows) {
+/// Browsers that can show a page as a plain window.
+fn app_browsers() -> &'static [&'static str] {
+    if cfg!(windows) {
         &[
             "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
             "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -304,20 +324,46 @@ fn open_window(url: &str) {
         ]
     } else {
         &["google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]
-    };
-    let app = format!("--app={url}");
-    // its own browser profile, so the window flags apply even if the browser is open already
-    let profile = profile::home()
-        .map(|h| format!("--user-data-dir={}", h.join(".rusting").join("window").display()))
-        .unwrap_or_default();
-    let flags = [app.as_str(), profile.as_str(), "--start-fullscreen", "--start-maximized", "--no-first-run", "--no-default-browser-check"];
-    if candidates.iter().any(|c| net::quiet(c).args(flags.iter().filter(|f| !f.is_empty())).spawn().is_ok()) {
-        return;
     }
-    open_browser(url);
 }
 
-/// The player's usual browser, where they are likely signed in to Microsoft.
+/// Starts a window with its own browser data, so our size flags apply even if
+/// the browser is open already.
+fn app_window(url: &str, data: &std::path::Path, extra: &[&str]) -> Option<Child> {
+    let app = format!("--app={url}");
+    let data = format!("--user-data-dir={}", data.display());
+    app_browsers().iter().find_map(|browser| {
+        net::quiet(browser)
+            .args([app.as_str(), data.as_str(), "--no-first-run", "--no-default-browser-check"])
+            .args(extra)
+            .spawn()
+            .ok()
+    })
+}
+
+/// A small window over the launcher for Microsoft's sign-in page. Falls back to
+/// the usual browser where no suitable one is installed.
+pub fn sign_in_window(url: &str) -> Option<Child> {
+    if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
+        return None;
+    }
+    let flags = ["--window-size=500,700", "--disable-background-mode", "--disable-sync", "--hide-crash-restore-bubble"];
+    let window = auth::window_dir().ok().and_then(|dir| app_window(url, &dir, &flags));
+    if window.is_none() {
+        open_browser(url);
+    }
+    window
+}
+
+fn open_window(url: &str) {
+    let flags = ["--start-fullscreen", "--start-maximized"];
+    let opened = profile::home().ok().and_then(|h| app_window(url, &h.join(".rusting").join("window"), &flags));
+    if opened.is_none() {
+        open_browser(url);
+    }
+}
+
+/// The player's usual browser.
 pub fn open_browser(url: &str) {
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
         return;

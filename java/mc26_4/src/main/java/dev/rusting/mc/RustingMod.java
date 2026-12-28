@@ -36,6 +36,9 @@ public final class RustingMod implements ClientModInitializer {
     public static KeyMapping zoomKey;
     private static KeyMapping stopwatchKey;
     private static KeyMapping bookmarkKey;
+    // counting the inventory every frame is wasted work, so these last one tick
+    private static List<Client.Effect> effectsNow;
+    private static Client.Vitals vitalsNow;
 
     @Override
     public void onInitializeClient() {
@@ -75,9 +78,10 @@ public final class RustingMod implements ClientModInitializer {
                 mc.gui.setScreen(new RustingScreen(null));
             }
             tick(mc);
+            vitalsNow = null;
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("rusting", "hud"),
-                (graphics, delta) -> hud(Minecraft.getInstance(), new GameCanvas(graphics)));
+                graphics -> hud(Minecraft.getInstance(), new GameCanvas(graphics)));
         // ends the current recording; this event can arrive on the network thread
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(client::flush));
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> client.flush());
@@ -85,7 +89,7 @@ public final class RustingMod implements ClientModInitializer {
 
     private static void hud(Minecraft mc, GameCanvas canvas) {
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null) {
+        if (player == null || mc.level == null || mc.gui.hud.isHidden()) {
             return;
         }
         var o = mc.options;
@@ -103,11 +107,15 @@ public final class RustingMod implements ClientModInitializer {
                 left[i] = max[i] - stack.getDamageValue();
             }
         }
+        if (vitalsNow == null) {
+            effectsNow = effects(player);
+            vitalsNow = vitals(mc, player);
+        }
         var info = player.connection.getPlayerInfo(player.getUUID());
         client.hud(new Client.Hud(canvas.width(), canvas.height(), mc.getFps(), info == null ? -1 : info.getLatency(),
                 player.getX(), player.getY(), player.getZ(), player.getYRot(),
                 (int) (mc.level.getOverworldClockTime() % 24000), keys, left, max,
-                player.getFoodData().getSaturationLevel(), effects(player), vitals(mc, player)), canvas);
+                player.getFoodData().getSaturationLevel(), effectsNow, vitalsNow), canvas);
     }
 
     private static List<Client.Effect> effects(LocalPlayer player) {

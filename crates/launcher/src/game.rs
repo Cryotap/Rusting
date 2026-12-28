@@ -174,11 +174,29 @@ fn libraries(version: &Json, fabric: &Json, root: &Path) -> Result<Vec<Item>, St
         let url = format!("{}/{path}", base.trim_end_matches('/'));
         let sha1 = match lib.get("sha1").and_then(Json::str) {
             Some(s) => s.to_string(),
-            None => net::get(&format!("{url}.sha1"), &[])?.trim().to_string(),
+            None => published_sha1(&url, &inside(root, &format!("{path}.sha1"))?)?,
         };
         found.insert(key(name), Item { dest: inside(root, &path)?, size: size(lib), url, sha1 });
     }
     Ok(found.into_values().collect())
+}
+
+/// Maven publishes a digest beside each jar. It is kept, so that later starts
+/// need no request for it.
+fn published_sha1(url: &str, keep: &Path) -> Result<String, String> {
+    let valid = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if let Ok(saved) = std::fs::read_to_string(keep) {
+        if valid(&saved) {
+            return Ok(saved);
+        }
+    }
+    let sha1 = net::get(&format!("{url}.sha1"), &[])?.trim().to_ascii_lowercase();
+    if !valid(&sha1) {
+        return Err(format!("bad checksum published for {url}"));
+    }
+    std::fs::create_dir_all(keep.parent().ok_or("bad library path")?).map_err(|e| e.to_string())?;
+    std::fs::write(keep, &sha1).map_err(|e| e.to_string())?;
+    Ok(sha1)
 }
 
 fn java_runtime(component: &str, store: &Path, progress: &mut dyn FnMut(String)) -> Result<PathBuf, String> {

@@ -10,6 +10,8 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 
+import java.net.URI;
+
 final class RustingScreen extends Screen {
     private final Screen parent;
 
@@ -44,10 +46,18 @@ final class RustingScreen extends Screen {
             public void link(String url) {
                 // copied as well, in case the launcher cannot open a browser
                 minecraft.keyboardHandler.setClipboard(url);
-                Util.getPlatform().openUri(url);
+                open(url);
             }
         });
         return true;
+    }
+
+    private static void open(String url) {
+        try {
+            Util.getPlatform().openUri(URI.create(url));
+        } catch (IllegalArgumentException e) {
+            // already on the clipboard
+        }
     }
 
     private void run(int code) {

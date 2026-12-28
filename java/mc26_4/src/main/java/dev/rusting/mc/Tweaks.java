@@ -13,6 +13,7 @@ import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -83,7 +84,7 @@ final class Tweaks {
             warnings.add(in.warning());
         }
         if (in.ping()) {
-            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0f));
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.EXPERIENCE_ORB_PICKUP), 1.0f, 0.25f));
         }
         return !in.hide();
     }
@@ -98,7 +99,7 @@ final class Tweaks {
             } else if (click instanceof ClickEvent.RunCommand run) {
                 list.append("C\t").append(flat(run.command())).append('\n');
             }
-            return Optional.empty();
+            return Optional.<Object>empty();
         }, Style.EMPTY);
         return list.toString();
     }

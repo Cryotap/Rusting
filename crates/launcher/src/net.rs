@@ -45,7 +45,7 @@ fn curl(url: &str) -> Result<Command, String> {
     let mut c = quiet("curl");
     c.args(["--fail", "--silent", "--show-error", "--location", "--globoff"])
         .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"])
-        .args(["--max-time", "300", "--max-filesize", "209715200", "--user-agent", AGENT]);
+        .args(["--connect-timeout", "10", "--max-time", "300", "--max-filesize", "209715200", "--user-agent", AGENT]);
     Ok(c)
 }
 
@@ -99,7 +99,7 @@ pub fn send(url: &str, headers: &[String], body: Option<&str>) -> Result<String,
         config.push_str(&format!("data-raw = \"{}\"\n", quoted(body)));
     }
     let mut child = quiet("curl")
-        .args(["--silent", "--show-error", "--proto", "=https", "--tlsv1.2", "--max-time", "60"])
+        .args(["--silent", "--show-error", "--proto", "=https", "--tlsv1.2", "--connect-timeout", "10", "--max-time", "60"])
         .args(["--user-agent", AGENT, "--config", "-", "--", url])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -116,6 +116,23 @@ pub fn send(url: &str, headers: &[String], body: Option<&str>) -> Result<String,
     String::from_utf8(out.stdout).map_err(|_| "response was not UTF-8".into())
 }
 
+/// Runs `work` over every input on all cores, keeping the order.
+pub fn parallel<T: Sync, R: Send>(inputs: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+    let share = inputs.len().div_ceil(threads).max(1);
+    let work = &work;
+    std::thread::scope(|scope| {
+        let running: Vec<_> = inputs
+            .chunks(share)
+            .map(|part| scope.spawn(move || part.iter().map(work).collect::<Vec<R>>()))
+            .collect();
+        running
+            .into_iter()
+            .flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
 pub struct Item {
     pub url: String,
     pub dest: PathBuf,
@@ -130,13 +147,17 @@ fn verified(path: &Path, sha1: &str) -> bool {
 /// Fetches whatever is missing, many files at once. With `rehash` the files
 /// already on disk are checked by digest; without it a matching size is enough.
 pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, usize)) -> Result<(), String> {
+    // hashing the installed game is most of the start-up work, so share it out
+    let good = parallel(items, |i| {
+        let present = std::fs::metadata(&i.dest).is_ok_and(|m| i.size == 0 || m.len() == i.size);
+        present && (!rehash || verified(&i.dest, &i.sha1))
+    });
     let mut queued = std::collections::BTreeSet::new();
     let missing: Vec<&Item> = items
         .iter()
-        .filter(|i| {
-            let present = std::fs::metadata(&i.dest).is_ok_and(|m| i.size == 0 || m.len() == i.size);
-            !(present && (!rehash || verified(&i.dest, &i.sha1))) && queued.insert(&i.dest)
-        })
+        .zip(good)
+        .filter(|(i, good)| !good && queued.insert(&i.dest))
+        .map(|(i, _)| i)
         .collect();
     for (round, batch) in missing.chunks(64).enumerate() {
         progress(round * 64, missing.len());
@@ -155,6 +176,8 @@ pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, u
         let mut child = quiet("curl")
             .args(["--fail", "--silent", "--show-error", "--location", "--globoff", "--parallel"])
             .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--retry", "2"])
+            // a stalled transfer must not hang the launcher for ever
+            .args(["--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"])
             .args(["--user-agent", AGENT, "--config", "-"])
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())
@@ -187,7 +210,14 @@ fn part_of(dest: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, parallel};
+
+    #[test]
+    fn parallel_keeps_order() {
+        let input: Vec<u32> = (0..100).collect();
+        assert_eq!(parallel(&input, |n| n * 2), (0..100).map(|n| n * 2).collect::<Vec<_>>());
+        assert!(parallel(&[] as &[u32], |n| *n).is_empty());
+    }
 
     #[test]
     fn only_known_hosts() {

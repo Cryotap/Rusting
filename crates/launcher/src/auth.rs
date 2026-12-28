@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
 use std::path::PathBuf;
+use std::process::Child;
 use std::time::{Duration, Instant};
 
 const AUTHORIZE: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
@@ -51,9 +52,18 @@ pub fn signed_in() -> bool {
     token_file().is_ok_and(|p| p.is_file())
 }
 
+/// Browser data for the sign-in window, kept apart from the player's own.
+pub fn window_dir() -> Result<PathBuf, String> {
+    Ok(crate::profile::home()?.join(".rusting").join("signin"))
+}
+
 pub fn sign_out() {
     if let Ok(path) = token_file() {
         let _ = std::fs::remove_file(path);
+    }
+    // without this the sign-in window would still remember the old account
+    if let Ok(dir) = window_dir() {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
@@ -68,7 +78,8 @@ fn field(j: &Json, key: &str) -> Result<String, String> {
 
 /// Opens Microsoft's own sign-in page and waits for the browser to come back to
 /// this computer. PKCE means an intercepted reply is useless to anyone else.
-pub fn browser_login(open: &mut dyn FnMut(&str)) -> Result<Session, String> {
+/// `open` returns the window's process when it opened one that we may close.
+pub fn browser_login(open: &mut dyn FnMut(&str) -> Option<Child>) -> Result<Session, String> {
     let id = client_id()?;
     let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let port = v4.local_addr().map_err(|e| e.to_string())?.port();
@@ -81,12 +92,21 @@ pub fn browser_login(open: &mut dyn FnMut(&str)) -> Result<Session, String> {
 
     let (verifier, state) = (crate::ui::secret(), crate::ui::secret());
     let redirect = encode(&format!("http://localhost:{port}"));
-    open(&format!(
+    let mut window = open(&format!(
         "{AUTHORIZE}?client_id={id}&response_type=code&redirect_uri={redirect}&scope={SCOPE}\
          &state={state}&code_challenge={}&code_challenge_method=S256&prompt=select_account",
         challenge(&verifier)
     ));
-    let code = wait_for_code(&listeners, &state)?;
+    let code = wait_for_code(&listeners, &state, &mut window);
+    if let Some(mut child) = window {
+        if code.is_ok() {
+            // long enough to read that it worked
+            std::thread::sleep(Duration::from_millis(1200));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let code = code?;
     let form = ["Content-Type: application/x-www-form-urlencoded".to_string()];
     let body = format!(
         "grant_type=authorization_code&client_id={id}&scope={SCOPE}&redirect_uri={redirect}\
@@ -100,8 +120,9 @@ pub fn browser_login(open: &mut dyn FnMut(&str)) -> Result<Session, String> {
     minecraft(&answer)
 }
 
-fn wait_for_code(listeners: &[TcpListener], state: &str) -> Result<String, String> {
-    let deadline = Instant::now() + Duration::from_secs(300);
+fn wait_for_code(listeners: &[TcpListener], state: &str, window: &mut Option<Child>) -> Result<String, String> {
+    let opened = Instant::now();
+    let deadline = opened + Duration::from_secs(300);
     while Instant::now() < deadline {
         for listener in listeners {
             let Ok((mut stream, _)) = listener.accept() else { continue };
@@ -123,6 +144,13 @@ fn wait_for_code(listeners: &[TcpListener], state: &str) -> Result<String, Strin
                 page.len()
             );
             return result;
+        }
+        if window.as_mut().is_some_and(|w| matches!(w.try_wait(), Ok(Some(_)))) {
+            // a quick exit means the browser passed the page to a copy already running
+            if opened.elapsed() > Duration::from_secs(5) {
+                return Err("the sign-in window was closed".into());
+            }
+            *window = None;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -180,9 +208,13 @@ pub fn resume() -> Result<Session, String> {
         encode(refresh.trim())
     );
     let answer = reply(TOKEN, &form, Some(&body))?;
-    if answer.get("error").is_some() {
-        sign_out();
-        return Err("your sign-in ran out; sign in again".into());
+    if let Some(error) = answer.get("error").and_then(Json::str) {
+        // only a dead token is thrown away; a busy server is worth another try
+        if error == "invalid_grant" {
+            sign_out();
+            return Err("your sign-in ran out; sign in again".into());
+        }
+        return Err(format!("Microsoft could not renew the sign-in: {error}"));
     }
     minecraft(&answer)
 }
@@ -241,7 +273,7 @@ fn minecraft(microsoft: &Json) -> Result<Session, String> {
     let request = obj(vec![("identityToken", text(&format!("XBL3.0 x={hash};{}", field(&xsts, "Token")?)))]);
     let login = reply("https://api.minecraftservices.com/authentication/login_with_xbox", &json, Some(&request.dump()))?;
     let access_token = field(&login, "access_token")
-        .map_err(|_| "Minecraft services refused the sign-in; is your app id approved by Mojang?")?;
+        .map_err(|_| "Minecraft refused the sign-in. Mojang has to approve a new app before it can be used.")?;
     let bearer = [format!("Authorization: Bearer {access_token}")];
     let profile = reply("https://api.minecraftservices.com/minecraft/profile", &bearer, None)?;
     let name = field(&profile, "name").map_err(|_| "this account does not own Minecraft: Java Edition")?;

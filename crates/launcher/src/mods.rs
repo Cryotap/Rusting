@@ -64,17 +64,33 @@ fn pick(list: &Json) -> Option<Release> {
     })
 }
 
-fn resolve(id: &str, mc: &str, seen: &mut BTreeSet<String>, plan: &mut Vec<Release>) -> Result<(), String> {
-    if seen.contains(id) {
-        return Ok(());
-    }
+fn versions(id: &str, mc: &str) -> Result<String, String> {
     if !safe_id(id) {
         return Err("bad project id".into());
     }
-    let body = net::get(
+    net::get(
         &format!("https://api.modrinth.com/v2/project/{id}/version"),
         &[("loaders", "[\"fabric\"]"), ("game_versions", &format!("[\"{mc}\"]"))],
-    )?;
+    )
+}
+
+/// Replies already fetched, by project id or slug.
+type Fetched = BTreeMap<String, Result<String, String>>;
+
+/// Asks about all the wanted mods at once; one at a time was the slowest part of starting.
+fn prefetch(mc: &str, slugs: &[&str]) -> Fetched {
+    let replies = net::parallel(slugs, |slug| versions(slug, mc));
+    slugs.iter().map(|s| s.to_string()).zip(replies).collect()
+}
+
+fn resolve(id: &str, mc: &str, fetched: &Fetched, seen: &mut BTreeSet<String>, plan: &mut Vec<Release>) -> Result<(), String> {
+    if seen.contains(id) {
+        return Ok(());
+    }
+    let body = match fetched.get(id) {
+        Some(reply) => reply.clone()?,
+        None => versions(id, mc)?,
+    };
     let release = Json::parse(&body)
         .as_ref()
         .and_then(pick)
@@ -85,7 +101,7 @@ fn resolve(id: &str, mc: &str, seen: &mut BTreeSet<String>, plan: &mut Vec<Relea
     seen.insert(id.to_string());
     if seen.insert(release.project.clone()) || release.project == id {
         for dep in &release.requires {
-            resolve(dep, mc, seen, plan)?;
+            resolve(dep, mc, fetched, seen, plan)?;
         }
         plan.push(release);
     }
@@ -95,8 +111,9 @@ fn resolve(id: &str, mc: &str, seen: &mut BTreeSet<String>, plan: &mut Vec<Relea
 /// Every file needed for the given mods, or an error if any of them is missing.
 pub fn plan(mc: &str, slugs: &[&str]) -> Result<Vec<Release>, String> {
     let (mut plan, mut seen) = (Vec::new(), BTreeSet::new());
+    let fetched = prefetch(mc, slugs);
     for slug in slugs {
-        resolve(slug, mc, &mut seen, &mut plan).map_err(|e| format!("{slug}: {e}"))?;
+        resolve(slug, mc, &fetched, &mut seen, &mut plan).map_err(|e| format!("{slug}: {e}"))?;
     }
     if plan.iter().any(|r| !net::allowed(&r.url) || r.sha1.is_empty()) {
         return Err("unexpected download details from Modrinth".into());
@@ -104,7 +121,8 @@ pub fn plan(mc: &str, slugs: &[&str]) -> Result<Vec<Release>, String> {
     Ok(plan)
 }
 
-pub fn sync(instance: &Path, mc: &str) -> Result<(), String> {
+/// Returns the names of mods that could not be fetched this time.
+pub fn sync(instance: &Path, mc: &str) -> Result<Vec<String>, String> {
     let dir = instance.join("mods");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let cfg = Config::load(instance);
@@ -112,10 +130,12 @@ pub fn sync(instance: &Path, mc: &str) -> Result<(), String> {
 
     let mut plan = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut failed = false;
-    for m in thirdparty::ALL.iter().filter(|m| cfg.mods[m.slug]) {
+    let mut skipped = Vec::new();
+    let wanted: Vec<&thirdparty::Extern> = thirdparty::ALL.iter().filter(|m| cfg.mods[m.slug]).collect();
+    let fetched = prefetch(mc, &wanted.iter().map(|m| m.slug).collect::<Vec<_>>());
+    for m in wanted {
         let (mark, mut attempt) = (plan.len(), seen.clone());
-        match resolve(m.slug, mc, &mut attempt, &mut plan) {
+        match resolve(m.slug, mc, &fetched, &mut attempt, &mut plan) {
             Ok(()) => {
                 seen = attempt;
                 plan[mark..].iter_mut().for_each(|r| r.owner = m.slug);
@@ -123,7 +143,7 @@ pub fn sync(instance: &Path, mc: &str) -> Result<(), String> {
             Err(e) => {
                 // never install a mod whose dependency could not be found
                 plan.truncate(mark);
-                failed = true;
+                skipped.push(m.name.to_string());
                 println!("  skipped {}: {e}", m.name);
             }
         }
@@ -151,14 +171,20 @@ pub fn sync(instance: &Path, mc: &str) -> Result<(), String> {
             continue;
         }
         let switched_off = owner.str().and_then(|o| cfg.mods.get(o)) == Some(&false);
-        if failed && !switched_off {
+        let replaced = plan.iter().any(|r| owner.str() == Some(r.owner));
+        if !skipped.is_empty() && !switched_off && !replaced {
             // the API may just be unreachable, so keep what already worked
             managed.insert(name, owner);
         } else {
             let _ = std::fs::remove_file(dir.join(name));
         }
     }
-    std::fs::write(record, Json::Obj(managed).dump()).map_err(|e| e.to_string())
+    let have_api = managed.values().any(|owner| owner.str() == Some("fabric-api"));
+    std::fs::write(record, Json::Obj(managed).dump()).map_err(|e| e.to_string())?;
+    if !have_api {
+        return Err("could not download Fabric API, which Rusting needs; check your connection".into());
+    }
+    Ok(skipped)
 }
 
 #[cfg(test)]

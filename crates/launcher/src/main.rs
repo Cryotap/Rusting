@@ -37,7 +37,8 @@ fn instance(mc: &str) -> Result<PathBuf, String> {
 }
 
 /// The jar is shipped next to the launcher, one per supported game version.
-fn client_jar(mc: &str, into: &Path) -> Result<(), String> {
+/// False when this download does not include a jar for that version.
+fn client_jar(mc: &str, into: &Path) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // one build covers every 26.4.x patch
     let build = if mc.starts_with("26.4") { "26.4" } else { mc };
@@ -46,11 +47,11 @@ fn client_jar(mc: &str, into: &Path) -> Result<(), String> {
     let mods = into.join("mods");
     std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
     match source {
-        Some(src) => std::fs::copy(src, mods.join(name)).map(drop).map_err(|e| e.to_string()),
+        Some(src) => std::fs::copy(src, mods.join(name)).map(|_| true).map_err(|e| e.to_string()),
         None => {
             println!("note: no {name} next to the launcher, so this profile gets the mods");
             println!("      without the Rusting menu, HUD and cosmetics.");
-            Ok(())
+            Ok(false)
         }
     }
 }
@@ -114,8 +115,8 @@ fn play(mc: &str) -> Result<(), String> {
         auth::resume()?
     } else {
         auth::browser_login(&mut |url| {
-            println!("Sign in using your browser. If it did not open, visit:\n{url}");
-            ui::open_browser(url);
+            println!("Sign in using the window that opens. If none does, visit:\n{url}");
+            ui::sign_in_window(url)
         })?
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -154,7 +155,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             auth::sign_out();
             Ok(())
         }
-        ["apply", mc] => mods::sync(&instance(mc)?, mc),
+        ["apply", mc] => mods::sync(&instance(mc)?, mc).map(drop),
         ["list", mc] => list(mc),
         ["enable", mc, slug] => set(mc, slug, true),
         ["disable", mc, slug] => set(mc, slug, false),

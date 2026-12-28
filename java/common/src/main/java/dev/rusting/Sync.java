@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Talks to the cosmetics server off the game thread. Failures are silent by design. */
@@ -35,6 +36,7 @@ public final class Sync {
         return t;
     });
     private final AtomicReference<Map<UUID, Integer>> result = new AtomicReference<>();
+    private final AtomicBoolean askingShop = new AtomicBoolean();
     private int publishedMask = -1;
     private long publishedAt;
 
@@ -91,6 +93,10 @@ public final class Sync {
     }
 
     void shop(UUID self) {
+        // a slow server must not leave a queue of the same question behind
+        if (!askingShop.compareAndSet(false, true)) {
+            return;
+        }
         worker.execute(() -> {
             try {
                 List<Item> items = new ArrayList<>();
@@ -104,6 +110,8 @@ public final class Sync {
                 shopResult.set(new Shop(items, owned));
             } catch (Exception e) {
                 // the menu says the shop is offline until an answer arrives
+            } finally {
+                askingShop.set(false);
             }
         });
     }
