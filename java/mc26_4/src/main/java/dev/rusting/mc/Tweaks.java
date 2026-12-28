@@ -99,8 +99,8 @@ final class Tweaks {
             } else if (click instanceof ClickEvent.RunCommand run) {
                 list.append("C\t").append(flat(run.command())).append('\n');
             }
-            return Optional.<Object>empty();
-        }, Style.EMPTY);
+            return Optional.<Boolean>empty();
+        }, Boolean.TRUE, Style.EMPTY);
         return list.toString();
     }
 

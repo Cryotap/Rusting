@@ -127,6 +127,14 @@ jobs:
           mv downloaded/rusting-linux-x86_64 bin/rusting
           chmod +x bin/rusting
       - run: gradle -p java/${{ matrix.dir }} build
+      - name: temporary signature dump
+        if: failure()
+        run: |
+          jar=$(find ~/.gradle java/${{ matrix.dir }} -name '*.jar' 2>/dev/null | while read -r f; do unzip -l "$f" 2>/dev/null | grep -q 'net/minecraft/client/Camera.class' && echo "$f" && break; done)
+          echo "JAR $jar"
+          for c in 'net.minecraft.util.Util$OS' net.minecraft.network.chat.FormattedText net.minecraft.client.Camera net.minecraft.client.renderer.GameRenderer net.minecraft.client.player.AbstractClientPlayer; do
+            javap -p -cp "$jar" "$c" | grep -iE "class|interface|open|visit|fov|bobHurt|getSkin"
+          done
       - name: make the Android modpack for Zalith
         run: |
           jar=$(ls java/${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources | head -n 1)
