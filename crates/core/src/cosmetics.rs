@@ -5,7 +5,7 @@ use crate::modules as m;
 use crate::wire::Writer;
 use std::f64::consts::TAU;
 
-/// Bits shared with the sync server.
+/// Bit order of the code hidden in a skin and of the published buyer list.
 pub const WORN: [usize; 15] = [
     m::HALO, m::CROWN, m::WINGS, m::TRAIL, m::CAPE,
     m::ORBIT, m::AURA, m::HORNS, m::FIREFLIES, m::TAIL,
@@ -19,14 +19,30 @@ pub const FREE: u16 = 0x3ff;
 pub const PAID: [(&str, usize); 5] =
     [("tophat", m::TOPHAT), ("mask", m::MASK), ("scarf", m::SCARF), ("moth", m::MOTH), ("frost", m::FROST)];
 
-/// What a player may wear beyond the free set. Buying needs a shop server, so
-/// without one there is nothing to sell and everything is open.
-pub fn unlocked(sync_url: &str, bought: u16) -> u16 {
-    if sync_url.is_empty() {
-        u16::MAX
-    } else {
-        bought
-    }
+/// Where the list of things on sale and the list of buyers are published.
+pub const SHOP_URL: &str = "https://cryotap.github.io/rusting/shop.txt";
+pub const OWNED_URL: &str = "https://cryotap.github.io/rusting/owned.txt";
+
+/// `slug pence link` per line.
+pub fn parse_shop(text: &str) -> Vec<(String, u32, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let mut part = line.split_whitespace();
+            let (slug, pence, url) = (part.next()?, part.next()?.parse().ok()?, part.next()?);
+            (paid_bit(slug).is_some() && url.starts_with("https://buy.stripe.com/"))
+                .then(|| (slug.to_string(), pence, url.to_string()))
+        })
+        .collect()
+}
+
+/// What `uuid` has bought. Lines are `sha256(uuid without dashes) mask`.
+pub fn owned_by(list: &str, uuid: &str) -> u16 {
+    let key = crate::hash::sha256(uuid.replace('-', "").to_ascii_lowercase().as_bytes());
+    list.lines()
+        .filter_map(|line| line.split_once(' '))
+        .find(|(hash, _)| *hash == key)
+        .and_then(|(_, mask)| mask.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 pub fn paid_bit(slug: &str) -> Option<u16> {
@@ -180,4 +196,18 @@ pub fn cape_texture() -> Vec<u8> {
         }
     }
     px
+}
+
+#[cfg(test)]
+mod shop_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_published_lists() {
+        let shop = parse_shop("# note\ntophat 149 https://buy.stripe.com/a plink_1\nmask 149 https://evil.example/a x\n");
+        assert_eq!(shop.len(), 1);
+        let line = format!("{} 1024", crate::hash::sha256(b"0123456789abcdef0123456789abcdef"));
+        assert_eq!(owned_by(&line, "01234567-89AB-cdef-0123-456789abcdef"), 1024);
+        assert_eq!(owned_by(&line, "f123456789abcdef0123456789abcdef"), 0);
+    }
 }

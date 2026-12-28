@@ -9,7 +9,6 @@ pub struct Config {
     path: PathBuf,
     pub on: Vec<bool>,
     pub mods: BTreeMap<String, bool>,
-    pub sync_url: String,
     /// index into `theme::ALL`
     pub theme: usize,
     /// for the chat word filter; edit the list in rusting.json
@@ -35,11 +34,6 @@ impl Config {
                 .iter()
                 .map(|m| (m.slug.to_string(), m.library || flag("mods", m.slug, m.default_on)))
                 .collect(),
-            sync_url: saved
-                .as_ref()
-                .and_then(|j| j.get("sync_url")?.str())
-                .unwrap_or("")
-                .to_string(),
             blocked_words: saved
                 .as_ref()
                 .and_then(|j| j.get("blocked_words"))
@@ -60,7 +54,6 @@ impl Config {
             ("modules".to_string(), Json::Obj(modules)),
             ("mods".to_string(), Json::Obj(mods)),
             ("theme".to_string(), Json::Str(theme::ALL[self.theme].id.to_string())),
-            ("sync_url".to_string(), Json::Str(self.sync_url.clone())),
             (
                 "blocked_words".to_string(),
                 Json::Arr(self.blocked_words.iter().cloned().map(Json::Str).collect()),

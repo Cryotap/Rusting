@@ -8,5 +8,6 @@ out=target/smoke
 rm -rf "$out"
 mkdir -p "$out/cls" "$out/res/natives/linux-x86_64" target/preview
 cp target/release/librusting_core.so "$out/res/natives/linux-x86_64/"
-javac -d "$out/cls" java/common/src/main/java/dev/rusting/*.java java/dev-test/Smoke.java
+javac -d "$out/cls" java/common/src/main/java/dev/rusting/*.java java/dev-test/*.java
 java -Djava.awt.headless=true -cp "$out/cls:$out/res" Smoke target/preview
+java -Djava.awt.headless=true -cp "$out/cls" ShareTest

@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const HOSTS: [&str; 12] = [
+const HOSTS: [&str; 13] = [
     "api.modrinth.com",
     "cdn.modrinth.com",
     "meta.fabricmc.net",
@@ -17,6 +17,7 @@ const HOSTS: [&str; 12] = [
     "user.auth.xboxlive.com",
     "xsts.auth.xboxlive.com",
     "api.minecraftservices.com",
+    "cryotap.github.io",
 ];
 const AGENT: &str = concat!("rusting-client/", env!("CARGO_PKG_VERSION"));
 

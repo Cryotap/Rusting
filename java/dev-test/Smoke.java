@@ -102,7 +102,7 @@ public class Smoke {
         check(hud.drawn > 0, "hud draws");
 
         List<Client.Actor> me = List.of(new Client.Actor(UUID.randomUUID(), 0, 64, 0, 0));
-        client.tick(true, me, "Steve", id -> {}, new Canvas() {});
+        client.tick(true, me, () -> "", new Canvas() {});
         client.hud(new Client.Hud(W, H, 240, 23, 10.5, 64, -3, 90, 13000, 0, new int[4], new int[4], 0, List.of(),
                 new Client.Vitals(0, 20, 20, 300, 300, 1, 11, 0, 0, 0, 0, 30, 0, false, new Client.Kit(30, 0.5f, 64, 12, 3, 20, 2, 400, false, false, false, false, 900, 2048, "dark_forest"))), new Picture());
         Picture ready = new Picture();

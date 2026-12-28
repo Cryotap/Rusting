@@ -123,6 +123,7 @@ modules! {
     HORNS = "horns", "Iron horns", Cosmetics, false, &[];
     FIREFLIES = "fireflies", "Fireflies", Cosmetics, false, &[];
     TAIL = "tail", "Clockwork tail", Cosmetics, false, &[];
+    SHARE = "share", "Let Rusting players see mine", Cosmetics, true, &[];
     TOPHAT = "tophat", "Top hat", Cosmetics, false, &[];
     MASK = "mask", "Iron mask", Cosmetics, false, &[];
     SCARF = "scarf", "Scarlet scarf", Cosmetics, false, &[];

@@ -220,9 +220,7 @@ public final class RustingMod implements ClientModInitializer {
             }
         }
         var level = mc.level;
-        client.tick(!mc.options.getCameraType().isFirstPerson(), actors, mc.getUser().getName(),
-                serverId -> mc.services().sessionService().joinServer(
-                        mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId),
+        client.tick(!mc.options.getCameraType().isFirstPerson(), actors, () -> mc.getUser().getAccessToken(),
                 new dev.rusting.Canvas() {
                     @Override
                     public void particle(double x, double y, double z, int rgb, float scale) {

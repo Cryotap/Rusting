@@ -16,10 +16,3 @@ version = "0.1.0"
 dependencies = [
  "rusting-core",
 ]
-
-[[package]]
-name = "rusting-sync"
-version = "0.1.0"
-dependencies = [
- "rusting-core",
-]

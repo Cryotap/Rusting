@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -60,16 +61,23 @@ public final class Client {
     /** {@code warning} is empty when the message may be sent. */
     public record Outgoing(String warning, String text) {}
 
+    /** Proves to Mojang that this session really owns the account. */
+    @FunctionalInterface
+    public interface Joiner {
+        void join(String serverId) throws Exception;
+    }
+
     public record Actor(UUID id, double x, double y, double z, float yaw) {}
 
     private static final int CAPE_BIT = 16;
 
     private final Bridge bridge = new Bridge();
     private final Map<UUID, Integer> peers = new HashMap<>();
-    private Sync sync;
+    private final Share share = Share.online();
     private UUID self;
-    private Sync.Shop shop;
-    private long shopAsked;
+    private int shopSeen;
+    private int noticeTicks;
+    private boolean sharing;
     private boolean cape;
     private boolean skin;
     private int mask;
@@ -122,6 +130,11 @@ public final class Client {
         in.putInt(k.usedMb()).putInt(k.maxMb());
         bridge.putString(k.biome());
         replay(bridge.send(Bridge.HUD), canvas);
+        if (noticeTicks > 0) {
+            int x = h.width() / 2;
+            canvas.text(x, 24, 0xfff3eee9, true, "Rusting added a small code to your skin so others see your cosmetics.");
+            canvas.text(x, 35, 0xffb0aaa4, true, "Turn this off under Cosmetics in the Rusting menu.");
+        }
     }
 
     private void flag(boolean on) {
@@ -133,23 +146,15 @@ public final class Client {
         self = player;
     }
 
-    private void refreshShop() {
-        if (sync == null || self == null) {
+    private void refreshShop(long maxAge) {
+        share.refresh(maxAge);
+        if (self == null || share.version() == shopSeen) {
             return;
         }
-        long now = System.currentTimeMillis();
-        // often enough that a purchase shows up while the menu is still open
-        if (now - shopAsked > 10_000) {
-            shopAsked = now;
-            sync.shop(self);
-        }
-        Sync.Shop fresh = sync.pollShop();
-        if (fresh == null) {
-            return;
-        }
-        shop = fresh;
-        bridge.in.putShort((short) fresh.owned()).put((byte) fresh.items().size());
-        for (Sync.Item item : fresh.items()) {
+        shopSeen = share.version();
+        List<Share.Item> items = share.items();
+        bridge.in.putShort((short) share.ownedBy(self)).put((byte) items.size());
+        for (Share.Item item : items) {
             bridge.putString(item.slug());
             bridge.in.putInt(item.pence());
         }
@@ -158,17 +163,18 @@ public final class Client {
     }
 
     private String checkout(int index) {
-        if (shop == null || self == null || index < 0 || index >= PAID.length) {
+        if (self == null || index < 0 || index >= PAID.length) {
             return null;
         }
-        return shop.items().stream()
-                .filter(i -> i.slug().equals(PAID[index]) && i.url().startsWith("https://buy.stripe.com/"))
+        return share.items().stream()
+                .filter(i -> i.slug().equals(PAID[index]))
                 .map(i -> i.url() + "?client_reference_id=" + self.toString().replace("-", ""))
                 .findFirst().orElse(null);
     }
 
     public void menu(int width, int height, int mouseX, int mouseY, boolean inWorld, Canvas canvas) {
-        refreshShop();
+        // often enough that a purchase shows up while the menu is still open
+        refreshShop(30_000);
         bridge.in.putInt(width).putInt(height).putInt(mouseX).putInt(mouseY)
                 .putLong(System.currentTimeMillis()).put((byte) (inWorld ? 1 : 0));
         replay(bridge.send(Bridge.MENU), canvas);
@@ -215,7 +221,7 @@ public final class Client {
      * Call every client tick. Asks Mojang once whether the session is genuine; the
      * core keeps everything locked until it says yes.
      */
-    public void checkAccount(boolean demo, Sync.Joiner joiner) {
+    public void checkAccount(boolean demo, Joiner joiner) {
         if (!accountAsked) {
             accountAsked = true;
             account.set(demo ? REFUSED : CHECKING);
@@ -263,15 +269,14 @@ public final class Client {
 
     /**
      * @param actors the local player first, then visible players nearby
-     * @param joiner proves account ownership to Mojang, only used when a sync server is configured
+     * @param token the game's session token; it is only ever sent to Minecraft services
      */
-    public void tick(boolean thirdPerson, List<Actor> actors, String name, Sync.Joiner joiner, Canvas canvas) {
+    public void tick(boolean thirdPerson, List<Actor> actors, Supplier<String> token, Canvas canvas) {
         if (accountSent != SIGNED_IN) {
             return;
         }
-        if (sync != null) {
-            syncPeers(actors, name, joiner);
-        }
+        syncPeers(actors, token);
+        noticeTicks = Math.max(0, noticeTicks - 1);
         ticks++;
         int count = Math.min(actors.size(), 64);
         bridge.in.put((byte) (thirdPerson ? 1 : 0)).put((byte) count);
@@ -282,14 +287,21 @@ public final class Client {
         replay(bridge.send(Bridge.TICK), canvas);
     }
 
-    private void syncPeers(List<Actor> actors, String name, Sync.Joiner joiner) {
-        if (ticks % 200 == 0) {
-            sync.publish(name, mask, joiner);
+    private void syncPeers(List<Actor> actors, Supplier<String> token) {
+        refreshShop(120_000);
+        if (ticks % 20 == 0 && self != null) {
+            // wait for the buyer list, or bought items would drop off the skin for a moment
+            if (share.loaded()) {
+                share.publish(token.get(), sharing ? mask : 0);
+            }
+            if (share.takeNotice()) {
+                noticeTicks = 300;
+            }
         }
-        if (ticks % 600 == 100) {
-            sync.lookup(actors.stream().map(Actor::id).toList());
+        if (ticks % 100 == 40) {
+            share.lookup(actors.stream().map(Actor::id).filter(id -> !id.equals(self)).toList());
         }
-        Map<UUID, Integer> fresh = sync.poll();
+        Map<UUID, Integer> fresh = share.poll();
         if (fresh == null) {
             return;
         }
@@ -383,7 +395,7 @@ public final class Client {
 
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
-        if (reply.remaining() < 6) {
+        if (reply.remaining() < 7) {
             cape = skin = zoomOn = noHurt = false;
             return;
         }
@@ -391,10 +403,8 @@ public final class Client {
         skin = reply.get() != 0;
         zoomOn = reply.get() != 0;
         noHurt = reply.get() != 0;
+        sharing = reply.get() != 0;
         mask = reply.getShort();
-        if (sync == null) {
-            sync = Sync.connect(StandardCharsets.UTF_8.decode(reply).toString());
-        }
     }
 
     private static void replay(ByteBuffer b, Canvas c) {

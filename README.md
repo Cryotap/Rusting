@@ -146,9 +146,33 @@ biome, bed finder, off hand totem alert, memory use.
 
 ## Cosmetics
 
-All free. Pick them in the launcher under Cosmetics, or in game. Without a
-server there is nothing to sell them through and no way to pass them to other
-players, so only you see them.
+Halo, crown, wings and the other older cosmetics are free. Top hat, iron mask,
+scarlet scarf, moth pet and frost aura are paid. No server of our own is needed.
+
+**Seeing each other.** When you wear something, Rusting writes a short code into
+three pixels of your skin that the game never draws, and uploads the skin to
+your own Minecraft account. Other Rusting players read it from there. A message
+says so the first time. Switch off "Let Rusting players see mine" and the code
+is removed. A player on a default skin has nowhere to carry it. Others see a
+change after you next join a server, within about five minutes.
+
+**Selling.** Stripe takes the money; a scheduled job on the website repository
+publishes who has paid. To set it up:
+
+1. In Stripe, make one GBP Payment Link per paid cosmetic (suggested £1.49).
+2. In `cryotap.github.io`, add a line to `rusting/shop.txt` for each:
+   `tophat 149 https://buy.stripe.com/xxxx plink_xxxx`
+3. Make a Stripe restricted key with read access to Checkout Sessions,
+   PaymentIntents and Charges, and save it in that repository as the Actions
+   secret `STRIPE_KEY`.
+
+A purchase unlocks within about 20 minutes (GitHub can run scheduled jobs
+late). A refund or dispute locks it again. GitHub switches scheduled jobs off
+after 60 days without activity in a public repository, so check it now and then.
+
+Mojang's written cosmetic allowance is in the server section of its Usage
+Guidelines and does not mention clients. Get written permission before taking
+real money.
 
 This is not an official Minecraft product. It is not approved by or associated
 with Mojang or Microsoft.
@@ -157,14 +181,6 @@ with Mojang or Microsoft.
 
 Anything marked in red starts off. The notes are a guide, not a guarantee:
 every server sets its own rules and they change. Check before you turn one on.
-
-## Optional sync server
-
-Nothing needs hosting. `crates/sync` is there if you ever want players to see
-each other's cosmetics, or to sell the top hat, iron mask, scarlet scarf, moth
-pet and frost aura: run it behind HTTPS and set `"sync_url"` in `rusting.json`.
-Setting it locks those five until they are bought. Get Mojang's written
-permission before taking money.
 
 For a custom skin put a 64x64 `skin.png` in `config/rusting/` inside the
 instance folder and enable it. Only you see it.
@@ -189,7 +205,7 @@ so only trust code you have read or built.
 
 * No third-party Rust crates.
 * Downloads are HTTPS only, from a fixed list of hosts, checked with SHA-512.
-* No account handling: sign-in stays in Mojang's launcher.
+* Your session token is only ever sent to Microsoft and Minecraft services.
 * Rust mods load only when their SHA-256 is on your list.
 
 ## Licences

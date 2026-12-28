@@ -287,7 +287,7 @@ impl Menu {
                 let price = self.prices.iter().find(|(slug, _)| slug == cosmetics::PAID[n].0).map(|(_, p)| *p);
                 let label = match price {
                     Some(p) => format!("Buy £{}.{:02}", p / 100, p % 100),
-                    None => "Shop offline".to_string(),
+                    None => "Not on sale".to_string(),
                 };
                 let hot = price.is_some() && self.area(s.mouse, x, y[col], column, height, Hit::Buy(n));
                 if hot {

@@ -28,6 +28,8 @@
   #play:disabled{opacity:.45;cursor:default;transform:none}
   #message{color:#ffffffa0;min-height:1.5em}
   #link:not([hidden]){color:var(--accent);text-decoration:underline}
+  .buy{color:var(--accent);font-size:.85rem}
+  #about{grid-column:1/-1;color:#ffffff90;font-size:.8rem;text-align:center}
   #cancel{color:#ffffffa0;text-decoration:underline}
   body.still::before,body.still::after{animation-play-state:paused}
   footer{color:#ffffff55;font-size:.75rem}
@@ -131,8 +133,14 @@
     const signature = JSON.stringify(s.cosmetics);
     if (signature === dressed) return;
     dressed = signature;
-    $("cosmetics").replaceChildren(...s.cosmetics.map(item => {
+    $("cosmetics").replaceChildren(make("p", { id: "about", textContent: "Wearing a cosmetic adds a small hidden code to your Minecraft skin so other Rusting players can see it. 'Let Rusting players see mine' turns that off." }), ...s.cosmetics.map(item => {
       const row = make("label"), name = make("span", { textContent: item.name });
+      if (item.price) {
+        const buy = make("button", { className: "buy", textContent: item.price });
+        buy.onclick = () => call("POST", "buy", `&id=${item.id}`);
+        row.append(name, buy);
+        return row;
+      }
       const box = make("input", { type: "checkbox", checked: item.on }), knob = make("i");
       box.onchange = () => call("POST", "cosmetic", `&id=${item.id}&on=${box.checked ? 1 : 0}`);
       row.append(name, box, knob);

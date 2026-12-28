@@ -60,17 +60,14 @@ static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
 
 impl Client {
     fn new(dir: PathBuf) -> Client {
-        let cfg = Config::load(&dir);
-        let mut menu = Menu::default();
-        menu.owned = cosmetics::unlocked(&cfg.sync_url, 0);
         Client {
-            cfg,
+            cfg: Config::load(&dir),
             plugins: plugin::load_all(&dir.join("rust-mods")),
             watch: ModWatch::start(&dir),
             dir,
             hud: Hud::default(),
             behave: Behave::default(),
-            menu,
+            menu: Menu::default(),
             peers: HashMap::new(),
             owned: 0,
             recorder: None,
@@ -96,7 +93,7 @@ impl Client {
 
     /// What you have switched on and are allowed to wear.
     fn worn(&self) -> u16 {
-        cosmetics::mask(&self.cfg.on) & (cosmetics::FREE | cosmetics::unlocked(&self.cfg.sync_url, self.owned))
+        cosmetics::mask(&self.cfg.on) & (cosmetics::FREE | self.owned)
     }
 
     fn on_tick(&mut self, r: &mut Reader, out: &mut Writer) -> Option<()> {
@@ -264,15 +261,15 @@ impl Client {
                 }
             }
             INFO => {
-                // flags Java needs, then the sync server address
+                // flags Java needs, then what to hide in the skin
                 out.raw(&[&[
                     u8::from(self.cfg.on[m::CAPE]),
                     u8::from(self.cfg.on[m::SKIN]),
                     u8::from(self.cfg.on[m::ZOOM]),
                     u8::from(self.cfg.on[m::NOHURT]),
+                    u8::from(self.cfg.on[m::SHARE]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
-                out.raw(&[self.cfg.sync_url.as_bytes()]);
             }
             _ => return None,
         }

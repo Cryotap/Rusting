@@ -5,7 +5,7 @@
 use crate::{auth, game, mods, net, profile};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
-use rusting_core::{modules, theme, thirdparty};
+use rusting_core::{cosmetics, modules, theme, thirdparty};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -31,6 +31,10 @@ struct Status {
     signing_in: bool,
     /// Where the sign-in window belongs, as the launcher page measured it.
     at: Option<(i32, i32)>,
+    uuid: String,
+    /// the published shop and buyer lists
+    shop: Vec<(String, u32, String)>,
+    owners: String,
 }
 
 struct App {
@@ -121,6 +125,7 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
     {
         let mut s = app.status();
         s.player = who.name.clone();
+        s.uuid = who.uuid.clone();
         s.link.clear();
     }
     let root = profile::home()?.join(".rusting");
@@ -192,6 +197,38 @@ fn wear(id: &str, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn refresh_shop(app: &App) {
+    let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60);
+    // a new address each minute, so a cached copy does not hide a purchase
+    let t = minute.to_string();
+    if let (Ok(shop), Ok(owners)) =
+        (net::get(cosmetics::SHOP_URL, &[("t", &t)]), net::get(cosmetics::OWNED_URL, &[("t", &t)]))
+    {
+        let mut s = app.status();
+        s.shop = cosmetics::parse_shop(&shop);
+        s.owners = owners;
+    }
+}
+
+/// Opens Stripe's page for one cosmetic, tagged with who it is for.
+fn buy(app: &App, id: &str) -> Result<String, String> {
+    let who = sign_in(app)?;
+    {
+        let mut s = app.status();
+        s.player = who.name.clone();
+        s.uuid = who.uuid.clone();
+    }
+    refresh_shop(app);
+    let s = app.status();
+    let bit = cosmetics::paid_bit(id).ok_or("That is not for sale")?;
+    if cosmetics::owned_by(&s.owners, &who.uuid) & (1 << bit) != 0 {
+        return Ok("You already have that one".into());
+    }
+    let (_, _, url) = s.shop.iter().find(|(slug, ..)| slug == id).ok_or("That is not on sale yet")?;
+    open_browser(&format!("{url}?client_reference_id={}", who.uuid.replace('-', "")));
+    Ok("Pay in your browser. It unlocks here within about 20 minutes.".into())
+}
+
 fn state(app: &App, mc: &str) -> Json {
     let cfg = profile::home().map(|h| Config::load(&h.join(".rusting").join(mc))).ok();
     let mods = thirdparty::ALL
@@ -208,14 +245,28 @@ fn state(app: &App, mc: &str) -> Json {
         })
         .collect();
     let worn = profile::home().map(|h| wardrobe(&h.join(".rusting"), mc)).ok();
-    let cosmetics = modules::ALL
+    let (owned, prices) = {
+        let s = app.status();
+        let owned = if s.uuid.is_empty() { 0 } else { cosmetics::owned_by(&s.owners, &s.uuid) };
+        (owned, s.shop.clone())
+    };
+    let wearable = modules::ALL
         .iter()
         .enumerate()
         .filter(|(_, m)| is_cosmetic(m))
         .map(|(i, m)| {
+            // empty once it can be worn
+            let price = match cosmetics::paid_bit(m.id).filter(|bit| owned & (1 << bit) == 0) {
+                None => String::new(),
+                Some(_) => prices
+                    .iter()
+                    .find(|(slug, ..)| slug == m.id)
+                    .map_or("Not on sale yet".into(), |(_, p, _)| format!("Buy £{}.{:02}", p / 100, p % 100)),
+            };
             object(vec![
                 ("id", text(m.id)),
                 ("name", text(m.name)),
+                ("price", text(&price)),
                 ("on", Json::Bool(worn.as_ref().is_some_and(|c| c.on[i]))),
             ])
         })
@@ -247,7 +298,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
         ("mods", Json::Arr(mods)),
-        ("cosmetics", Json::Arr(cosmetics)),
+        ("cosmetics", Json::Arr(wearable)),
     ])
 }
 
@@ -317,18 +368,27 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         ("POST", "/api/play") => app.job(move |a| play(a, mc)),
         ("POST", "/api/signin") => app.job(|a| {
             let who = sign_in(a)?;
-            a.status().player = who.name;
+            let mut s = a.status();
+            s.player = who.name;
+            s.uuid = who.uuid;
             Ok("Ready".into())
         }),
         ("POST", "/api/signout") => {
             auth::sign_out();
-            app.status().player.clear();
+            let mut s = app.status();
+            s.player.clear();
+            s.uuid.clear();
         }
         ("POST", "/api/cosmetic") => {
             if let Some(id) = r.query.get("id") {
                 if let Err(e) = wear(id, r.query.get("on").is_some_and(|v| v == "1")) {
                     app.status().message = e;
                 }
+            }
+        }
+        ("POST", "/api/buy") => {
+            if let Some(id) = r.query.get("id").cloned() {
+                app.job(move |a| buy(a, &id));
             }
         }
         ("POST", "/api/theme") => {
@@ -495,7 +555,12 @@ pub fn run() -> Result<(), String> {
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
         println!("{url}");
     } else {
-        open_window(&url);
+        let shop = Arc::clone(&app);
+    std::thread::spawn(move || loop {
+        refresh_shop(&shop);
+        std::thread::sleep(Duration::from_secs(60));
+    });
+    open_window(&url);
     }
 
     let watch = Arc::clone(&app);
