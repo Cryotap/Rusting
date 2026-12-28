@@ -111,12 +111,18 @@ modules! {
     SECRETGUARD = "secretguard", "Token guard", Safety, true, &[];
     CONTACTGUARD = "contactguard", "Email and phone guard", Safety, true, &[];
     MODWATCH = "modwatch", "Mod file watch", Safety, true, &[];
+    TOOLSAVER = "toolsaver", "Tool saver (keeps last use)", Assist, false, &[];
+    PETGUARD = "petguard", "Don't hit my pets", Assist, true, &[];
+    VILLAGERGUARD = "villagerguard", "Don't hit villagers", Assist, false, &[];
+    CROPGUARD = "cropguard", "Don't break young crops", Assist, false, &[];
+    CHESTGUARD = "chestguard", "Chest guard (sneak breaks)", Assist, false, &[];
+    COMMANDS = "commands", "Chat tools (type .help)", Assist, true, &[];
     CROSSHAIR = "crosshair", "Rust crosshair", Tweaks, false, &[];
     HALO = "halo", "Halo", Cosmetics, false, &[];
     CROWN = "crown", "Ember crown", Cosmetics, false, &[];
     WINGS = "wings", "Gear wings", Cosmetics, false, &[];
     TRAIL = "trail", "Rust trail", Cosmetics, false, &[];
-    CAPE = "cape", "Rusting cloak (not on 26.4)", Cosmetics, false, &[];
+    CAPE = "cape", "Rusting cloak", Cosmetics, false, &[];
     SKIN = "skin", "Local skin.png (not on 26.4)", Cosmetics, false, &[];
     ORBIT = "orbit", "Orbiting shards", Cosmetics, false, &[];
     AURA = "aura", "Ember aura", Cosmetics, false, &[];
@@ -124,6 +130,7 @@ modules! {
     FIREFLIES = "fireflies", "Fireflies", Cosmetics, false, &[];
     TAIL = "tail", "Clockwork tail", Cosmetics, false, &[];
     SHARE = "share", "Let Rusting players see mine", Cosmetics, true, &[];
+    LAYERS = "layers3d", "3D skin layers", Cosmetics, false, &[];
     TOPHAT = "tophat", "Top hat", Cosmetics, false, &[];
     MASK = "mask", "Iron mask", Cosmetics, false, &[];
     SCARF = "scarf", "Scarlet scarf", Cosmetics, false, &[];

@@ -60,6 +60,8 @@ public final class RustingMod implements ClientModInitializer {
                 new KeyMapping("key.rusting.bookmark", InputConstants.KEY_B, KeyMapping.Category.MISC));
 
         Tweaks.register(client);
+        Wardrobe.register();
+        Guards.register(client);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             client.identify(mc.getUser().getProfileId());
             client.checkAccount(mc.isDemo(), serverId -> mc.services().sessionService().joinServer(

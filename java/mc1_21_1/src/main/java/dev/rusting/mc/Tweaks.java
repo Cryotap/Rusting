@@ -133,6 +133,10 @@ final class Tweaks {
         }
         Client.Outgoing out = client.chatOut(command, text, mc.player.getX(), mc.player.getY(), mc.player.getZ(),
                 mc.level != null);
+        if (!out.reply().isEmpty()) {
+            out.reply().lines().forEach(line -> say("[Rusting] " + line));
+            return false;
+        }
         if (!out.warning().isEmpty()) {
             say(out.warning() + " Send it again to confirm.");
             return false;

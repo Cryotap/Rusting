@@ -13,6 +13,8 @@ use crate::replay::{self, Recorder, Sample};
 use crate::state::Config;
 use crate::wire::{Reader, Writer};
 use crate::cosmetics;
+use crate::model;
+use crate::tools::Tools;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -25,7 +27,6 @@ pub const MENU: i32 = 3;
 pub const CLICK: i32 = 4;
 pub const OPEN: i32 = 5;
 pub const PEERS: i32 = 6;
-pub const CAPE: i32 = 7;
 pub const FLUSH: i32 = 8;
 pub const INFO: i32 = 9;
 pub const AUTH: i32 = 10;
@@ -34,6 +35,8 @@ pub const SHOP: i32 = 12;
 pub const BEHAVE: i32 = 13;
 pub const CHAT_IN: i32 = 14;
 pub const CHAT_OUT: i32 = 15;
+pub const MODEL: i32 = 16;
+pub const SKIN: i32 = 17;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -52,8 +55,23 @@ struct Client {
     recorder: Option<Recorder>,
     ghost: Option<Vec<Vec<Sample>>>,
     ghost_at: usize,
+    tools: Tools,
     tick: u64,
     auth: u8,
+}
+
+/// 32 bytes each: part, glow, colour, normal, then four corners in 1/256 pixels.
+fn write_quads(quads: &[model::Quad], out: &mut Writer) {
+    for q in quads {
+        let [_, r, g, b] = q.rgb.to_be_bytes();
+        let n = q.normal.map(|v| (v * 127.0) as i8 as u8);
+        let mut record = [0u8; 32];
+        record[..8].copy_from_slice(&[q.part, u8::from(q.glow), r, g, b, n[0], n[1], n[2]]);
+        for (i, v) in q.corners.iter().flatten().enumerate() {
+            record[8 + i * 2..10 + i * 2].copy_from_slice(&((v * 256.0) as i16).to_le_bytes());
+        }
+        out.raw(&[&record]);
+    }
 }
 
 static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
@@ -64,7 +82,7 @@ impl Client {
             cfg: Config::load(&dir),
             plugins: plugin::load_all(&dir.join("rust-mods")),
             watch: ModWatch::start(&dir),
-            dir,
+            dir: dir.clone(),
             hud: Hud::default(),
             behave: Behave::default(),
             menu: Menu::default(),
@@ -73,6 +91,7 @@ impl Client {
             recorder: None,
             ghost: None,
             ghost_at: 0,
+            tools: Tools::load(&dir),
             tick: 0,
             auth: 0,
         }
@@ -115,6 +134,14 @@ impl Client {
             cosmetics::emit(worn, pos, yaw, self.tick, out);
         }
 
+        if let Some([x, _, z]) = self.tools.target().filter(|_| self.cfg.on[m::COMMANDS] && self.tick % 6 == 0) {
+            if let Some(me) = samples.first() {
+                for step in 0..24 {
+                    out.particle([x, me.pos[1] - 4.0 + f64::from(step), z], 0x6fe0ff, 1.6);
+                }
+            }
+        }
+
         if self.cfg.on[m::RECORD] {
             self.recorder.get_or_insert_with(Recorder::default).push(&samples);
         } else {
@@ -144,7 +171,7 @@ impl Client {
 
     fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
         // nothing works until the account has been checked
-        if self.auth != SIGNED_IN && matches!(op, HUD | TICK | CAPE | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
+        if self.auth != SIGNED_IN && matches!(op, HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
             return Some(());
         }
         match op {
@@ -153,7 +180,11 @@ impl Client {
             HUD => {
                 let f = Frame::read(r)?;
                 let state = ModState { x: f.pos[0], y: f.pos[1], z: f.pos[2], yaw: f.yaw, fps: f.fps };
-                let extra: Vec<String> = self.plugins.iter().filter_map(|p| p.line(&state)).collect();
+                let mut extra: Vec<String> = self.plugins.iter().filter_map(|p| p.line(&state)).collect();
+                if self.cfg.on[m::COMMANDS] {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+                    extra.extend(self.tools.lines(f.pos, f.yaw, now));
+                }
                 self.hud.draw(&self.cfg.on, &f, &extra, out);
             }
             TICK => self.on_tick(r, out)?,
@@ -189,7 +220,14 @@ impl Client {
                     self.peers.insert(id, r.u16()?);
                 }
             }
-            CAPE => out.raw(&[&cosmetics::cape_texture()]),
+            MODEL => {
+                let mask = r.u16()?;
+                write_quads(&model::build(mask, r.f32()?), out);
+            }
+            SKIN => {
+                let slim = r.u8()? != 0;
+                write_quads(&model::skin_layers(r.take(64 * 64 * 4)?, slim), out);
+            }
             FLUSH => {
                 self.finish_recording();
                 self.ghost = None;
@@ -244,10 +282,15 @@ impl Client {
                 let ms = r.u64()?;
                 // commands arrive without their slash
                 let full = if command { format!("/{text}") } else { text.to_string() };
-                let held = self.behave.guard(&self.cfg.on, &full, pos, in_world, ms);
+                let reply = (!command && self.cfg.on[m::COMMANDS])
+                    .then(|| self.tools.run(text, pos, ms, &self.dir))
+                    .flatten()
+                    .unwrap_or_default();
+                // something we answer ourselves is never sent, so it needs no guarding
+                let held = if reply.is_empty() { self.behave.guard(&self.cfg.on, &full, pos, in_world, ms) } else { None };
                 let expand = !command && self.cfg.on[m::SHORTHAND];
                 let sent = if expand { behave::expand(text) } else { text.to_string() };
-                for part in [held.unwrap_or(""), sent.as_str()] {
+                for part in [held.unwrap_or(""), sent.as_str(), reply.as_str()] {
                     out.raw(&[&(part.len() as u16).to_le_bytes(), part.as_bytes()]);
                 }
             }
@@ -262,12 +305,17 @@ impl Client {
             }
             INFO => {
                 // flags Java needs, then what to hide in the skin
+                let guards = [m::TOOLSAVER, m::PETGUARD, m::VILLAGERGUARD, m::CROPGUARD, m::CHESTGUARD]
+                    .iter()
+                    .enumerate()
+                    .fold(0u8, |bits, (i, &id)| bits | u8::from(self.cfg.on[id]) << i);
                 out.raw(&[&[
-                    u8::from(self.cfg.on[m::CAPE]),
+                    u8::from(self.cfg.on[m::LAYERS]),
                     u8::from(self.cfg.on[m::SKIN]),
                     u8::from(self.cfg.on[m::ZOOM]),
                     u8::from(self.cfg.on[m::NOHURT]),
                     u8::from(self.cfg.on[m::SHARE]),
+                    guards,
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

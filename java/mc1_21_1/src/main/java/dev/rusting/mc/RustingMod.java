@@ -80,6 +80,8 @@ public final class RustingMod implements ClientModInitializer {
                 //#endif
 
         Tweaks.register(client);
+        Wardrobe.register();
+        Guards.register(client);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             client.identify(mc.getUser().getProfileId());
             //#if >=1.21.9

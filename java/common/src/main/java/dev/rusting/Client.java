@@ -59,7 +59,13 @@ public final class Client {
     public record Incoming(boolean hide, boolean ping, String warning) {}
 
     /** {@code warning} is empty when the message may be sent. */
-    public record Outgoing(String warning, String text) {}
+    public record Outgoing(String warning, String text, String reply) {}
+
+    /**
+     * Quads fixed to parts of a player, {@link #STRIDE} floats each: part, glow,
+     * colour, normal, then four corners in model pixels.
+     */
+    public static final int STRIDE = 18;
 
     /** Proves to Mojang that this session really owns the account. */
     @FunctionalInterface
@@ -69,16 +75,20 @@ public final class Client {
 
     public record Actor(UUID id, double x, double y, double z, float yaw) {}
 
-    private static final int CAPE_BIT = 16;
-
     private final Bridge bridge = new Bridge();
     private final Map<UUID, Integer> peers = new HashMap<>();
     private final Share share = Share.online();
     private UUID self;
     private int shopSeen;
+    private final Map<UUID, Mesh> layers = new HashMap<>();
+    private boolean layered;
+    private int guards;
+    private String flash = "";
+    private int flashTicks;
+
+    private record Mesh(Share.Skin skin, float[] quads) {}
     private int noticeTicks;
     private boolean sharing;
-    private boolean cape;
     private boolean skin;
     private int mask;
     private long ticks;
@@ -130,6 +140,9 @@ public final class Client {
         in.putInt(k.usedMb()).putInt(k.maxMb());
         bridge.putString(k.biome());
         replay(bridge.send(Bridge.HUD), canvas);
+        if (flashTicks > 0) {
+            canvas.text(h.width() / 2, h.height() / 2 + 14, 0xffd9a441, true, flash);
+        }
         if (noticeTicks > 0) {
             int x = h.width() / 2;
             canvas.text(x, 24, 0xfff3eee9, true, "Rusting added a small code to your skin so others see your cosmetics.");
@@ -277,6 +290,7 @@ public final class Client {
         }
         syncPeers(actors, token);
         noticeTicks = Math.max(0, noticeTicks - 1);
+        flashTicks = Math.max(0, flashTicks - 1);
         ticks++;
         int count = Math.min(actors.size(), 64);
         bridge.in.put((byte) (thirdPerson ? 1 : 0)).put((byte) count);
@@ -299,7 +313,8 @@ public final class Client {
             }
         }
         if (ticks % 100 == 40) {
-            share.lookup(actors.stream().map(Actor::id).filter(id -> !id.equals(self)).toList());
+            // our own skin is only needed to raise its layers
+            share.lookup(actors.stream().map(Actor::id).filter(id -> layered || !id.equals(self)).toList());
         }
         Map<UUID, Integer> fresh = share.poll();
         if (fresh == null) {
@@ -321,21 +336,11 @@ public final class Client {
         bridge.in.putLong(Long.reverseBytes(id.getLeastSignificantBits()));
     }
 
-    public boolean wantsCape(UUID id, boolean self) {
-        return self ? cape : (peers.getOrDefault(id, 0) & CAPE_BIT) != 0;
-    }
 
     public boolean wantsSkin() {
         return skin;
     }
 
-    /** RGBA, 64x32. */
-    public byte[] capeTexture() {
-        ByteBuffer reply = bridge.send(Bridge.CAPE);
-        byte[] pixels = new byte[reply.remaining()];
-        reply.get(pixels);
-        return pixels;
-    }
 
     public Want behave(State s) {
         bridge.in.putLong(System.currentTimeMillis());
@@ -373,9 +378,9 @@ public final class Client {
         bridge.in.putLong(System.currentTimeMillis());
         ByteBuffer r = bridge.send(Bridge.CHAT_OUT);
         if (!r.hasRemaining()) {
-            return new Outgoing("", text);
+            return new Outgoing("", text, "");
         }
-        return new Outgoing(takeString(r), takeString(r));
+        return new Outgoing(takeString(r), takeString(r), takeString(r));
     }
 
     // chat comes from the server, so keep it well inside the buffer
@@ -395,16 +400,83 @@ public final class Client {
 
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
-        if (reply.remaining() < 7) {
-            cape = skin = zoomOn = noHurt = false;
+        if (reply.remaining() < 8) {
+            layered = skin = zoomOn = noHurt = false;
+            guards = 0;
             return;
         }
-        cape = reply.get() != 0;
+        layered = reply.get() != 0;
         skin = reply.get() != 0;
         zoomOn = reply.get() != 0;
         noHurt = reply.get() != 0;
         sharing = reply.get() != 0;
+        guards = reply.get();
         mask = reply.getShort();
+    }
+
+    /** Everything to draw on one player this frame. */
+    public float[] outfit(UUID id) {
+        if (accountSent != SIGNED_IN) {
+            return null;
+        }
+        int worn = id.equals(self) ? mask : peers.getOrDefault(id, 0);
+        float[] raised = layered ? layersFor(id) : null;
+        if (worn == 0) {
+            return raised;
+        }
+        // the animations repeat every 160 ticks of 50 ms
+        bridge.in.putShort((short) worn).putFloat((float) (System.nanoTime() / 1_000_000 % 8000) / 50f);
+        float[] models = quads(bridge.send(Bridge.MODEL));
+        if (raised == null) {
+            return models;
+        }
+        float[] all = java.util.Arrays.copyOf(models, models.length + raised.length);
+        System.arraycopy(raised, 0, all, models.length, raised.length);
+        return all;
+    }
+
+    private float[] layersFor(UUID id) {
+        Share.Skin skin = share.skinOf(id);
+        if (skin == null) {
+            return null;
+        }
+        Mesh known = layers.get(id);
+        if (known == null || known.skin() != skin) {
+            if (layers.size() > 64) {
+                layers.clear();
+            }
+            bridge.in.put((byte) (skin.slim() ? 1 : 0)).put(skin.rgba());
+            known = new Mesh(skin, quads(bridge.send(Bridge.SKIN)));
+            layers.put(id, known);
+        }
+        return known.quads();
+    }
+
+    private static float[] quads(ByteBuffer reply) {
+        float[] out = new float[reply.remaining() / 32 * STRIDE];
+        for (int at = 0; at + STRIDE <= out.length; at += STRIDE) {
+            out[at] = reply.get();
+            out[at + 1] = reply.get();
+            out[at + 2] = (reply.get() & 255) << 16 | (reply.get() & 255) << 8 | reply.get() & 255;
+            for (int k = 3; k < 6; k++) {
+                out[at + k] = reply.get() / 127f;
+            }
+            for (int k = 6; k < STRIDE; k++) {
+                out[at + k] = reply.getShort() / 256f;
+            }
+        }
+        return out;
+    }
+
+    /** Which careless clicks to stop: tool, pet, villager, crop, chest. */
+    public boolean guarding(int which) {
+        return (guards & 1 << which) != 0;
+    }
+
+    /** A short note under the crosshair. */
+    public void flash(String text) {
+        flash = text;
+        flashTicks = 30;
     }
 
     private static void replay(ByteBuffer b, Canvas c) {

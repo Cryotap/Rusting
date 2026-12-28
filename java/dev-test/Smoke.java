@@ -127,7 +127,7 @@ public class Smoke {
         client.menu(W, H, 0, 0, false, new Picture());
         client.click(W / 2 - 150, 36, false, capture);
         check(Files.exists(dir.resolve("rusting.json")), "toggle saved without restart");
-        check(client.capeTexture().length == 64 * 32 * 4, "cape texture");
+        check(client.outfit(java.util.UUID.randomUUID()) == null, "nothing to draw on a stranger");
 
         long start = System.nanoTime();
         for (int i = 0; i < 2000; i++) client.menu(W, H, 0, 0, false, new Canvas() {});

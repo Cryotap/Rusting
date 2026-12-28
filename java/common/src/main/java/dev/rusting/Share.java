@@ -43,6 +43,9 @@ public final class Share {
 
     public record Item(String slug, int pence, String url) {}
 
+    /** A skin's pixels as RGBA bytes. */
+    public record Skin(byte[] rgba, boolean slim) {}
+
     private record Store(List<Item> items, Map<String, Integer> owners) {}
 
     private record Seen(long at, int code) {}
@@ -63,6 +66,7 @@ public final class Share {
     private final AtomicBoolean notice = new AtomicBoolean();
     /** only the worker touches this */
     private final Map<UUID, Seen> seen = new HashMap<>();
+    private final Map<UUID, Skin> skins = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile int version;
     private volatile int published = -1;
     private long fetchedAt;
@@ -255,6 +259,11 @@ public final class Share {
         });
     }
 
+    /** The skin of someone already looked up, if it is the full 64 by 64. */
+    public Skin skinOf(UUID player) {
+        return skins.get(player);
+    }
+
     public Map<UUID, Integer> poll() {
         return found.getAndSet(null);
     }
@@ -268,9 +277,33 @@ public final class Share {
             }
             String textures = new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
             Matcher url = Pattern.compile("\"SKIN\"\\s*:\\s*\\{\\s*\"url\"\\s*:\\s*\"([^\"]+)\"").matcher(textures);
-            return url.find() ? decode(skin(url.group(1))) : 0;
+            if (!url.find()) {
+                return 0;
+            }
+            BufferedImage image = skin(url.group(1));
+            keep(id, image, textures.contains("\"slim\""));
+            return decode(image);
         } catch (Throwable e) {
             return 0;
+        }
+    }
+
+    private void keep(UUID id, BufferedImage image, boolean slim) {
+        if (image.getHeight() != 64) {
+            return;
+        }
+        byte[] rgba = new byte[64 * 64 * 4];
+        for (int i = 0; i < 64 * 64; i++) {
+            int argb = image.getRGB(i % 64, i / 64);
+            rgba[i * 4] = (byte) (argb >> 16);
+            rgba[i * 4 + 1] = (byte) (argb >> 8);
+            rgba[i * 4 + 2] = (byte) argb;
+            rgba[i * 4 + 3] = (byte) (argb >>> 24);
+        }
+        Skin old = skins.get(id);
+        // keep the same object while nothing changed, so it is not rebuilt
+        if (old == null || old.slim() != slim || !java.util.Arrays.equals(old.rgba(), rgba)) {
+            skins.put(id, new Skin(rgba, slim));
         }
     }
 
