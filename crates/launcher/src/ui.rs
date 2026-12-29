@@ -2,6 +2,7 @@
 //! window of whichever browser is installed. Nothing here is reachable from the
 //! network, and every request needs a secret made fresh at each start.
 
+use crate::settings::{self, Settings};
 use crate::{auth, game, mods, net, profile, update};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
@@ -47,6 +48,8 @@ struct App {
     cancel: AtomicBool,
     /// the page should close: the game is up, or an update is about to take over
     closing: AtomicBool,
+    /// megabytes, read once
+    installed_memory: Option<u64>,
 }
 
 /// 256 bits from the operating system, as hex.
@@ -314,6 +317,60 @@ fn buy(app: &App, id: &str) -> Result<String, String> {
     Ok("Pay in your browser. It unlocks here within about 20 minutes.".into())
 }
 
+/// Query values arrive percent-encoded, as paths and arguments need.
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok())
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn settings_state(installed: Option<u64>) -> Json {
+    let s = Settings::load();
+    let javas = settings::JAVAS
+        .iter()
+        .map(|&major| {
+            let path = s.java.get(&major).cloned().unwrap_or_default();
+            let valid = !path.is_empty() && settings::java_release(std::path::Path::new(&path)) == Some(major);
+            object(vec![("major", Json::Num(f64::from(major))), ("path", text(&path)), ("valid", Json::Bool(valid))])
+        })
+        .collect();
+    let folder = profile::home().map(|h| h.join(".rusting").display().to_string()).unwrap_or_default();
+    object(vec![
+        ("memory", Json::Num(s.memory as f64)),
+        ("installed", Json::Num(installed.unwrap_or(8192) as f64)),
+        ("args", text(&s.args)),
+        ("downloads", Json::Num(s.downloads as f64)),
+        ("java", Json::Arr(javas)),
+        ("folder", text(&folder)),
+    ])
+}
+
+/// Saves one change and says how it went.
+fn change(key: &str, value: &str) -> String {
+    let mut s = Settings::load();
+    match s.set(key, value).and_then(|()| s.save()) {
+        Ok(()) => "Saved".into(),
+        Err(e) => e,
+    }
+}
+
 fn state(app: &App, mc: &str) -> Json {
     let cfg = profile::home().map(|h| Config::load(&h.join(".rusting").join(mc))).ok();
     let mods = thirdparty::ALL
@@ -383,6 +440,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
         ("closing", Json::Bool(app.closing.load(Ordering::SeqCst))),
+        ("settings", settings_state(app.installed_memory)),
         ("mods", Json::Arr(mods)),
         ("cosmetics", Json::Arr(wearable)),
     ])
@@ -492,6 +550,40 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
                         app.status().message = e.to_string();
                     }
                 }
+            }
+        }
+        ("POST", "/api/setting") => {
+            if let (Some(key), Some(value)) = (r.query.get("key"), r.query.get("value")) {
+                let said = change(key, &decode(value));
+                app.status().message = said;
+            }
+        }
+        ("POST", "/api/detect") => {
+            let major = r.query.get("major").and_then(|m| m.parse::<u32>().ok());
+            if let Some(major) = major.filter(|m| settings::JAVAS.contains(m)) {
+                let said = match settings::detect(major) {
+                    Some(path) => change(&format!("java{major}"), &path.to_string_lossy()),
+                    None => format!("No Java {major} found. Rusting downloads it for you when you play."),
+                };
+                app.status().message = said;
+            }
+        }
+        ("POST", "/api/purge") => {
+            if let Ok(home) = profile::home() {
+                let busy = {
+                    let s = app.status();
+                    s.busy || s.playing
+                };
+                app.status().message = if busy {
+                    "Close the game before clearing the cache".into()
+                } else {
+                    format!("Cleared {} KB", settings::purge(&home.join(".rusting")) / 1024)
+                };
+            }
+        }
+        ("POST", "/api/folder") => {
+            if let Ok(home) = profile::home() {
+                open_folder(&home.join(".rusting"));
             }
         }
         ("POST", "/api/quit") => {
@@ -611,6 +703,13 @@ fn open_window(url: &str) {
     }
 }
 
+fn open_folder(folder: &std::path::Path) {
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if std::env::var_os("RUSTING_NO_WINDOW").is_none() {
+        let _ = net::quiet(program).arg(folder).spawn();
+    }
+}
+
 /// The player's usual browser.
 pub fn open_browser(url: &str) {
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
@@ -640,6 +739,7 @@ pub fn run() -> Result<(), String> {
         seen: Mutex::new(Instant::now()),
         cancel: AtomicBool::new(false),
         closing: AtomicBool::new(false),
+        installed_memory: game::installed_memory(),
     });
     update::tidy();
     app.job(self_update);

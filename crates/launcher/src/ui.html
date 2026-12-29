@@ -15,7 +15,19 @@
   button,a{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   button:focus-visible,a:focus-visible,input:focus-visible+i{outline:2px solid var(--accent);outline-offset:3px}
   header,footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.4rem 2rem}
-  .who{color:#ffffffb0}
+  .who{color:#ffffffb0;margin-right:auto}
+  .cog{width:2.4rem;height:2.4rem;border-radius:.5rem;background:#ffffff12;font-size:1.3rem}
+  .cog:hover,.cog[aria-expanded=true]{background:#ffffff26}
+  #settings{top:5rem;bottom:auto;max-height:76vh;text-align:left}
+  #settings[hidden]{display:none}
+  #settings h2{font-size:1rem;margin:.9rem 0 .4rem;color:var(--accent)}
+  #settings p{color:#ffffff90;font-size:.8rem}
+  #settings .row{display:flex;gap:.6rem;align-items:center;margin:.35rem 0}
+  #settings input{position:static;opacity:1;flex:1;min-width:0;padding:.45rem .7rem;border-radius:.6rem;border:1px solid #ffffff1c;background:#00000040;color:#fff;font:inherit;font-size:.85rem}
+  #settings input[type=range]{padding:0;border:0;background:none;accent-color:var(--accent)}
+  #settings button{padding:.4rem .9rem;border-radius:.6rem;background:#ffffff16;font-size:.85rem}
+  #settings button:hover{background:#ffffff2e}
+  .valid{color:#4ad66d;font-size:.8rem}
   .icon{width:2.4rem;height:2.4rem;border-radius:50%;background:#ffffff12}
   .icon:hover{background:#ffffff26}
   main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5rem;text-align:center;padding:1rem}
@@ -60,6 +72,7 @@
 </style>
 <header>
   <p class="who" id="who"></p>
+  <button class="cog" data-panel="settings" aria-expanded="false" aria-label="Settings" title="Settings">&#9881;&#xFE0E;</button>
   <button class="icon" id="quit" aria-label="Close Rusting" title="Close">✕</button>
 </header>
 <main>
@@ -78,6 +91,17 @@
   <canvas id="stage" aria-label="Animated 3D preview. Drag to turn."></canvas>
 </div>
 <div class="panel" id="themes" hidden></div>
+<div class="panel" id="settings" hidden>
+  <h2>Java and memory</h2>
+  <div id="javas"></div>
+  <div class="row"><span>Memory</span><input type="range" id="memory" min="1024" step="256" aria-label="Memory for the game"><span id="amount"></span><button id="auto">Automatic</button></div>
+  <p>The most memory the game may use.</p>
+  <div class="row"><span>Java arguments</span><input id="args" placeholder="Extra arguments, such as -XX:+UseZGC" spellcheck="false"></div>
+  <h2>Resources</h2>
+  <div class="row"><span>Game folder</span><input id="folder" readonly><button id="open">Open</button></div>
+  <div class="row"><span>Downloads at once</span><input type="range" id="downloads" min="1" max="50" aria-label="Downloads at once"><span id="count"></span></div>
+  <div class="row"><span>Cached version details</span><button id="purge">Clear cache</button></div>
+</div>
 <footer>
   <nav>
     <button data-panel="mods" aria-expanded="false">Mods</button>
@@ -117,6 +141,7 @@
     if (!$("link").hidden) $("link").href = s.link;
     paint(s);
     wardrobe(s);
+    configure(s.settings);
     $("cancel").hidden = !s.signingIn;
     resting = s.signingIn || s.playing;
     rest();
@@ -138,6 +163,48 @@
       return row;
     }));
   }
+
+  const gigabytes = mb => `${(mb / 1024).toFixed(1)} GB`;
+  let configured = "";
+
+  function configure(c) {
+    const signature = JSON.stringify(c);
+    // never redraw under someone who is typing or dragging
+    if (signature === configured || $("settings").contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+    configured = signature;
+    $("memory").max = Math.max(2048, Math.floor(c.installed / 256) * 256);
+    $("memory").value = c.memory || Math.min(4096, c.installed / 2);
+    $("amount").textContent = c.memory ? gigabytes(c.memory) : "Automatic";
+    $("args").value = c.args;
+    $("folder").value = c.folder;
+    $("downloads").value = c.downloads;
+    $("count").textContent = c.downloads;
+    $("javas").replaceChildren(...c.java.map(j => {
+      const row = make("div", { className: "row" });
+      const path = make("input", { value: j.path, placeholder: "Automatic: Rusting downloads it", spellcheck: false });
+      const find = make("button", { textContent: "Detect" });
+      path.setAttribute("aria-label", `Java ${j.major} location`);
+      path.onchange = () => save(`java${j.major}`, path.value);
+      find.onclick = () => call("POST", "detect", `&major=${j.major}`);
+      row.append(make("span", { textContent: `Java ${j.major}` }), path, find);
+      if (j.path) row.append(make("span", { className: "valid", textContent: j.valid ? "Valid" : "Not found" }));
+      return row;
+    }));
+  }
+
+  function save(name, value) {
+    document.activeElement.blur();
+    configured = "";
+    call("POST", "setting", `&key=${name}&value=${encodeURIComponent(value)}`);
+  }
+  $("memory").oninput = () => $("amount").textContent = gigabytes($("memory").value);
+  $("memory").onchange = () => save("memory", $("memory").value);
+  $("auto").onclick = () => save("memory", 0);
+  $("downloads").oninput = () => $("count").textContent = $("downloads").value;
+  $("downloads").onchange = () => save("downloads", $("downloads").value);
+  $("args").onchange = () => save("args", $("args").value);
+  $("open").onclick = () => call("POST", "folder");
+  $("purge").onclick = () => call("POST", "purge");
 
   function wardrobe(s) {
     const signature = JSON.stringify(s.cosmetics);

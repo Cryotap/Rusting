@@ -3,6 +3,7 @@
 
 use crate::auth::Session;
 use crate::net::{self, Item};
+use crate::settings::Settings;
 use rusting_core::json::Json;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -276,6 +277,7 @@ fn stays_inside(name: &str, target: &str) -> bool {
 
 pub fn install(mc: &str, root: &Path, progress: &mut dyn FnMut(String)) -> Result<Install, String> {
     let store = root.join("store");
+    net::limit_downloads(Settings::load().downloads);
     progress("Reading version details".into());
     let version = version_json(mc, &store)?;
     let fabric = fabric_json(mc, &store)?;
@@ -311,7 +313,17 @@ pub fn install(mc: &str, root: &Path, progress: &mut dyn FnMut(String)) -> Resul
     net::fetch_all(&items, false, |n, of| progress(format!("Downloading assets {n}/{of}")))?;
 
     let component = version.get("javaVersion").and_then(|j| j.get("component")?.str()).ok_or("no Java version")?;
-    let java = java_runtime(component, &store, progress)?;
+    let chosen = Settings::load();
+    // the player's own Java is used only while it is still the release this version needs
+    let major = match version.get("javaVersion").and_then(|j| j.get("majorVersion")) {
+        Some(Json::Num(n)) => *n as u32,
+        _ => 0,
+    };
+    let own = chosen.java.get(&major).map(PathBuf::from).filter(|p| crate::settings::java_release(p) == Some(major));
+    let java = match own {
+        Some(java) => java,
+        None => java_runtime(component, &store, progress)?,
+    };
     Ok(Install {
         classpath: jars.into_iter().map(|i| i.dest).collect(),
         version,
@@ -347,7 +359,7 @@ fn heap_limit(installed_mb: Option<u64>) -> u64 {
 }
 
 #[cfg(windows)]
-fn installed_memory() -> Option<u64> {
+pub fn installed_memory() -> Option<u64> {
     #[repr(C)]
     struct MemoryStatus {
         length: u32,
@@ -365,13 +377,13 @@ fn installed_memory() -> Option<u64> {
 }
 
 #[cfg(target_os = "macos")]
-fn installed_memory() -> Option<u64> {
+pub fn installed_memory() -> Option<u64> {
     let out = net::quiet("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
     String::from_utf8(out.stdout).ok()?.trim().parse::<u64>().ok().map(|bytes| bytes >> 20)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn installed_memory() -> Option<u64> {
+pub fn installed_memory() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
     line.split_whitespace().nth(1)?.parse::<u64>().ok().map(|kb| kb >> 10)
@@ -402,10 +414,14 @@ fn command_line(install: &Install, mc: &str, game: &Path, who: &Session) -> Resu
         ("launcher_name", "rusting".into()),
         ("launcher_version", env!("CARGO_PKG_VERSION").into()),
     ];
-    let mut args = vec![format!("-Xmx{}M", heap_limit(installed_memory()))];
+    let chosen = Settings::load();
+    let memory = if chosen.memory == 0 { heap_limit(installed_memory()) } else { chosen.memory };
+    let mut args = vec![format!("-Xmx{memory}M")];
     let of = |j: &Json, part: &str, out: &mut Vec<String>| arguments(j.get("arguments").and_then(|a| a.get(part)), out);
     of(&install.version, "jvm", &mut args);
     of(&install.fabric, "jvm", &mut args);
+    // the player's own come last, so they win over ours
+    args.extend(chosen.args.split_whitespace().map(str::to_string));
     args.push(string(&install.fabric, "mainClass")?.to_string());
     of(&install.version, "game", &mut args);
     of(&install.fabric, "game", &mut args);

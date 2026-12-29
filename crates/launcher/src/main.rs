@@ -5,6 +5,7 @@ mod mods;
 mod mrpack;
 mod net;
 mod profile;
+mod settings;
 mod ui;
 mod update;
 

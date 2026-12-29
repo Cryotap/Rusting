@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const HOSTS: [&str; 14] = [
     // release downloads, for updates
@@ -21,6 +22,13 @@ const HOSTS: [&str; 14] = [
     "api.minecraftservices.com",
     "cryotap.github.io",
 ];
+static DOWNLOADS: AtomicUsize = AtomicUsize::new(24);
+
+/// How many files may be fetched at the same time.
+pub fn limit_downloads(n: u64) {
+    DOWNLOADS.store(n.clamp(1, 50) as usize, Ordering::Relaxed);
+}
+
 const AGENT: &str = concat!("rusting-client/", env!("CARGO_PKG_VERSION"));
 
 pub fn allowed(url: &str) -> bool {
@@ -180,6 +188,7 @@ pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, u
         }
         let mut child = quiet("curl")
             .args(["--fail", "--silent", "--show-error", "--location", "--globoff", "--parallel"])
+            .args(["--parallel-max", &DOWNLOADS.load(Ordering::Relaxed).to_string()])
             .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--retry", "2"])
             // a stalled transfer must not hang the launcher for ever
             .args(["--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"])
