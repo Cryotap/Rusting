@@ -5,6 +5,7 @@ pub mod behave;
 pub mod chronicle;
 pub mod cosmetics;
 pub mod extras;
+pub mod figure;
 pub mod hash;
 pub mod hud;
 pub mod info;

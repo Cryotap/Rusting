@@ -2,6 +2,7 @@
 
 use crate::theme::{self, accent};
 use crate::cosmetics;
+use crate::figure;
 use crate::jni::SIGNED_IN;
 use crate::modules::{self, Tab};
 use crate::state::Config;
@@ -87,6 +88,8 @@ pub struct Menu {
     pub mod_changes: Vec<String>,
     section: Section,
     buttons: Vec<Button>,
+    /// what the pointer last rested on, for the picture: cosmetic bit and raised skin
+    looking: Option<(u16, bool)>,
 }
 
 impl Default for Menu {
@@ -99,6 +102,7 @@ impl Default for Menu {
             opened_checkout: false,
             mod_changes: Vec::new(),
             section: Section::Own(Tab::Hud),
+            looking: None,
             buttons: Vec::new(),
         }
     }
@@ -217,8 +221,10 @@ impl Menu {
     }
 
     fn settings(&mut self, cfg: &Config, s: &Screen, out: &mut Writer) {
-        let column = ((s.w - 40) / 2).min(160);
-        let left = s.w / 2 - column - 6;
+        // the cosmetics page keeps room for a picture beside its two columns
+        let shot = if self.section == Section::Own(Tab::Cosmetics) { (s.w / 4).clamp(90, 150) } else { 0 };
+        let column = ((s.w - 40 - shot) / 2).min(160);
+        let left = s.w / 2 - column - 6 - if shot > 0 { (shot + 8) / 2 } else { 0 };
 
         let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
@@ -268,16 +274,20 @@ impl Menu {
             rows.insert(0, (Hit::Theme(next), &theme_label, true, &[]));
         }
 
-        if self.section == Section::Own(Tab::Cosmetics) && s.h >= 200 {
-            out.text(s.w / 2, s.h - 12, FAINT, true, "In a world, press F5 to see your cosmetics on you.");
-        }
-
         let mut y = [36, 36];
         for (hit, name, on, warning) in rows {
             // fill whichever column is shorter so the tall rows spread out
             let col = usize::from(y[1] < y[0]);
             let x = left + col as i32 * (column + 12);
             let height = if warning.is_empty() { 15 } else { 33 };
+            let inside = s.mouse.0 >= x && s.mouse.0 < x + column && s.mouse.1 >= y[col] && s.mouse.1 < y[col] + height;
+            if let (true, Hit::Module(i)) = (inside, hit) {
+                if i == modules::LAYERS {
+                    self.looking = Some((0, true));
+                } else if let Some(bit) = cosmetics::WORN.iter().position(|&w| w == i) {
+                    self.looking = Some((1 << bit, false));
+                }
+            }
             // paid cosmetics show a price until the shop says they are yours
             let sale = match hit {
                 Hit::Module(i) => cosmetics::PAID
@@ -291,7 +301,7 @@ impl Menu {
                 let price = self.prices.iter().find(|(slug, _)| slug == cosmetics::PAID[n].0).map(|(_, p)| *p);
                 let label = match price {
                     Some(p) => format!("Buy £{}.{:02}", p / 100, p % 100),
-                    None => "Not on sale".to_string(),
+                    None => (if column < 155 { "Soon" } else { "Not on sale" }).to_string(),
                 };
                 let hot = price.is_some() && self.area(s.mouse, x, y[col], column, height, Hit::Buy(n));
                 if hot {
@@ -316,6 +326,17 @@ impl Menu {
             y[col] += height + 1;
         }
 
+        if shot > 0 {
+            // until something is pointed at, show what is being worn
+            let worn = cosmetics::mask(&cfg.on) & (cosmetics::FREE | self.owned);
+            let (mask, layers) = self.looking.unwrap_or((worn, cfg.on[modules::LAYERS]));
+            let (x, top) = (left + column * 2 + 20, 36);
+            let tall = (shot * 3 / 2).min(s.h - top - 40);
+            pill(out, x, top, shot, tall, GLASS);
+            figure::draw(out, mask, layers, x, top, shot, tall, s.ms);
+            out.text(x + shot / 2, top + tall + 4, FAINT, true, "Point at one");
+            out.text(x + shot / 2, top + tall + 14, FAINT, true, "F5 in game");
+        }
         if self.section == Section::Own(Tab::Cosmetics) && self.opened_checkout {
             out.text(s.w / 2, s.h - 12, MUTED, true, "Checkout link opened and copied");
         }
