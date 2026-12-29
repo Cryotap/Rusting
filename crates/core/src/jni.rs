@@ -365,11 +365,7 @@ impl Client {
     }
 
     fn invite(&mut self, version: &str, own: &str, port: u16, internet: bool) {
-        let root = self.dir.parent().unwrap_or(&self.dir);
         let Some(own) = host::plain_id(own) else { return };
-        if host::friends(root).is_empty() {
-            return answer("Add your friends in the Rusting launcher first, then try again.", String::new());
-        }
         let version = version.to_string();
         let make = move |address| host::Invite { version, host: own, address, port }.code();
         if !internet {

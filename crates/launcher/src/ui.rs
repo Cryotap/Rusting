@@ -5,7 +5,7 @@
 use crate::{auth, game, mods, net, profile, update};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
-use rusting_core::{cosmetics, host, model, modules, theme, thirdparty};
+use rusting_core::{cosmetics, model, modules, theme, thirdparty};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -121,7 +121,7 @@ fn sign_in(app: &App) -> Result<auth::Session, String> {
     outcome
 }
 
-fn play(app: &App, mc: &str, join: Option<String>) -> Result<String, String> {
+fn play(app: &App, mc: &str) -> Result<String, String> {
     app.status().message = "Signing in".into();
     let who = sign_in(app)?;
     {
@@ -148,7 +148,7 @@ fn play(app: &App, mc: &str, join: Option<String>) -> Result<String, String> {
     let skipped = mods::sync(&dir, mc)?;
     let ready = game::install(mc, &root, &mut say)?;
     say("Starting Minecraft".into());
-    let mut child = game::start(&ready, mc, &dir, &who, join.as_deref())?;
+    let mut child = game::start(&ready, mc, &dir, &who)?;
     {
         let mut s = app.status();
         s.playing = true;
@@ -179,33 +179,6 @@ fn play(app: &App, mc: &str, join: Option<String>) -> Result<String, String> {
     };
     app.status().playing = false;
     Ok(if status.success() { "Ready".into() } else { "Minecraft stopped with an error; see logs/launcher.log".into() })
-}
-
-/// Adds a player by their Minecraft name, looked up so the list holds the
-/// account itself and a rename cannot hand it to someone else.
-fn befriend(name: &str) -> Result<String, String> {
-    if !host::valid_name(name) {
-        return Err("Type a Minecraft name".into());
-    }
-    let url = format!("https://api.minecraftservices.com/minecraft/profile/lookup/name/{name}");
-    let found = net::get(&url, &[]).map_err(|_| format!("No player called {name} was found"))?;
-    let found = Json::parse(&found).ok_or("Minecraft gave an unreadable answer")?;
-    let field = |key: &str| found.get(key).and_then(Json::str).ok_or("Minecraft gave an unreadable answer");
-    let (id, name) = (field("id")?, field("name")?);
-    host::add_friend(&profile::home()?.join(".rusting"), id, name)?;
-    Ok(format!("Added {name}"))
-}
-
-/// Starts the game straight into a friend's world. Only invites from someone on
-/// the list are followed, so both players have to have added each other.
-fn join(app: &App, code: &str) -> Result<String, String> {
-    let invite = host::Invite::parse(code).ok_or("That is not a Rusting invite")?;
-    let friends = host::friends(&profile::home()?.join(".rusting"));
-    if !friends.iter().any(|(id, _)| *id == invite.host) {
-        return Err("That invite is from someone who is not on your friend list".into());
-    }
-    let mc = BUILDS.iter().find(|b| **b == invite.version).ok_or("That invite is for a version Rusting does not have")?;
-    play(app, mc, Some(format!("{}:{}", invite.address, invite.port)))
 }
 
 /// Brings the launcher back once the game has been quit.
@@ -341,14 +314,6 @@ fn buy(app: &App, id: &str) -> Result<String, String> {
     Ok("Pay in your browser. It unlocks here within about 20 minutes.".into())
 }
 
-fn friends() -> Vec<Json> {
-    let Ok(home) = profile::home() else { return Vec::new() };
-    host::friends(&home.join(".rusting"))
-        .iter()
-        .map(|(id, name)| object(vec![("id", text(id)), ("name", text(name))]))
-        .collect()
-}
-
 fn state(app: &App, mc: &str) -> Json {
     let cfg = profile::home().map(|h| Config::load(&h.join(".rusting").join(mc))).ok();
     let mods = thirdparty::ALL
@@ -419,7 +384,6 @@ fn state(app: &App, mc: &str) -> Json {
         ("signedIn", Json::Bool(auth::signed_in())),
         ("closing", Json::Bool(app.closing.load(Ordering::SeqCst))),
         ("mods", Json::Arr(mods)),
-        ("friends", Json::Arr(friends())),
         ("cosmetics", Json::Arr(wearable)),
     ])
 }
@@ -488,22 +452,7 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         ("GET", "/api/state") => {}
         ("GET", "/api/preview") => return (200, JSON, preview(r.query.get("id").map_or("", String::as_str))),
         ("POST", "/api/cancel") => app.cancel.store(true, Ordering::SeqCst),
-        ("POST", "/api/play") => app.job(move |a| play(a, mc, None)),
-        ("POST", "/api/join") => {
-            let code = r.query.get("code").cloned().unwrap_or_default();
-            app.job(move |a| join(a, &code));
-        }
-        ("POST", "/api/befriend") => {
-            let name = r.query.get("name").cloned().unwrap_or_default();
-            app.job(move |_| befriend(&name));
-        }
-        ("POST", "/api/unfriend") => {
-            if let (Some(id), Ok(home)) = (r.query.get("id"), profile::home()) {
-                if let Err(e) = host::remove_friend(&home.join(".rusting"), id) {
-                    app.status().message = e;
-                }
-            }
-        }
+        ("POST", "/api/play") => app.job(move |a| play(a, mc)),
         ("POST", "/api/signin") => app.job(|a| {
             let who = sign_in(a)?;
             let mut s = a.status();

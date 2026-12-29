@@ -44,7 +44,7 @@ public final class P2pTest {
             Presence.announce(dht, ann, ben.publicKey(), null, 1020);
             check(Presence.look(dht, ben, ann.publicKey(), 1021) == null, "closed");
         }
-        // the friends page: swap codes, invite, be seen as joinable
+        // the friends page: swap codes, open, be seen as joinable
         var root = java.nio.file.Files.createTempDirectory("social");
         var annId = java.util.UUID.randomUUID();
         var benId = java.util.UUID.randomUUID();
@@ -59,11 +59,16 @@ public final class P2pTest {
             a.open(world);
             a.round(dht, now);
             b.round(dht, now);
-            check(b.rows().get(0).world() == null, "not invited yet");
-            a.toggleInvite(benId);
+            check(world.equals(b.rows().get(0).world()), "friends see the world by default");
+            a.toggleAllowed(benId);
+            check(a.allowed().isEmpty(), "switched off");
+            a.round(dht, now);
+            b.round(dht, now);
+            check(b.rows().get(0).world() == null, "no longer offered");
+            a.toggleAllowed(benId);
             a.round(dht, now + 1);
             b.round(dht, now + 1);
-            check(world.equals(b.rows().get(0).world()), "invited friend sees the world");
+            check(world.equals(b.rows().get(0).world()), "allowed again");
             a.open(null);
             a.round(dht, now + 2);
             b.round(dht, now + 2);

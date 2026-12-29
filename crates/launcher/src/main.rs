@@ -135,7 +135,7 @@ fn play(mc: &str) -> Result<(), String> {
     mods::sync(&dir, mc)?;
     let root = profile::home()?.join(".rusting");
     let ready = game::install(mc, &root, &mut |m| println!("{m}"))?;
-    let status = game::start(&ready, mc, &dir, &who, None)?.wait().map_err(|e| e.to_string())?;
+    let status = game::start(&ready, mc, &dir, &who)?.wait().map_err(|e| e.to_string())?;
     status.success().then_some(()).ok_or_else(|| "Minecraft stopped with an error; see logs/launcher.log".into())
 }
 

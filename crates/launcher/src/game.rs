@@ -375,14 +375,12 @@ fn command_line(install: &Install, mc: &str, game: &Path, who: &Session) -> Resu
     Ok(args.iter().map(|a| fill(a, &values)).collect())
 }
 
-/// `join` is an address to connect to as soon as the game has loaded.
-pub fn start(install: &Install, mc: &str, game: &Path, who: &Session, join: Option<&str>) -> Result<Child, String> {
+pub fn start(install: &Install, mc: &str, game: &Path, who: &Session) -> Result<Child, String> {
     std::fs::create_dir_all(game.join("logs")).map_err(|e| e.to_string())?;
     let log = std::fs::File::create(game.join("logs/launcher.log")).map_err(|e| e.to_string())?;
     let errors = log.try_clone().map_err(|e| e.to_string())?;
     net::quiet(&install.java)
         .args(command_line(install, mc, game, who)?)
-        .args(join.iter().flat_map(|address| ["--quickPlayMultiplayer", address]))
         .current_dir(game)
         .stdin(Stdio::null())
         .stdout(log)

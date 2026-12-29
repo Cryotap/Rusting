@@ -28,7 +28,7 @@ public final class Social {
     private static final Pattern CODE = Pattern.compile("rusting-friend:([0-9a-f]{32}):(\\w{1,16}):([0-9a-f]{64})");
 
     /** One friend as the menu shows them. {@code face} is 8 by 8 RGB, or null. */
-    public record Row(UUID id, String name, Presence.World world, boolean invited, boolean linked, byte[] face) {
+    public record Row(UUID id, String name, Presence.World world, boolean allowed, boolean linked, byte[] face) {
     }
 
     private final Path root;
@@ -36,7 +36,7 @@ public final class Social {
     private final String name;
     private final Keys.Identity me;
     private final Function<UUID, byte[]> faces;
-    private final Set<UUID> invited = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> blocked = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Presence.World> online = new ConcurrentHashMap<>();
     private final Map<UUID, byte[]> pictures = new ConcurrentHashMap<>();
     private final Set<UUID> told = new HashSet<>();
@@ -62,7 +62,7 @@ public final class Social {
             file.toFile().setReadable(false, false);
             file.toFile().setReadable(true, true);
         }
-        read("invited.txt").keySet().forEach(invited::add);
+        read("blocked.txt").keySet().forEach(blocked::add);
     }
 
     /** Looks for friends until the game exits. */
@@ -90,7 +90,7 @@ public final class Social {
         thread.start();
     }
 
-    /** Tells the invited where we are, and finds out who has invited us. */
+    /** Tells the friends allowed in where we are, and finds out whose worlds are open. */
     public void round(Dht dht, long now) throws IOException, GeneralSecurityException {
         Map<UUID, byte[]> keys = keys();
         for (UUID id : friends().keySet()) {
@@ -105,7 +105,7 @@ public final class Social {
                 continue;
             }
             Presence.World world = open;
-            if (world != null && invited.contains(id)) {
+            if (world != null && !blocked.contains(id)) {
                 Presence.announce(dht, me, key, world, now);
                 told.add(id);
             } else if (told.remove(id)) {
@@ -125,7 +125,7 @@ public final class Social {
         List<Row> rows = new ArrayList<>();
         friends().forEach((id, friend) -> {
             if (rows.size() < MOST) {
-                rows.add(new Row(id, friend, online.get(id), invited.contains(id), keys.containsKey(id), pictures.get(id)));
+                rows.add(new Row(id, friend, online.get(id), !blocked.contains(id), keys.containsKey(id), pictures.get(id)));
             }
         });
         return rows;
@@ -165,34 +165,37 @@ public final class Social {
         Map<UUID, String> keys = read("friend-keys.txt");
         friends.remove(id);
         keys.remove(id);
-        invited.remove(id);
+        blocked.remove(id);
         online.remove(id);
         try {
             write("friends.txt", friends);
             write("friend-keys.txt", keys);
-            saveInvited();
+            saveBlocked();
         } catch (IOException e) {
             note = "Could not save your friend list.";
         }
     }
 
-    public void toggleInvite(UUID id) {
-        if (!invited.remove(id)) {
-            invited.add(id);
+    /** Switches whether this friend may join you; everyone may until switched off. */
+    public void toggleAllowed(UUID id) {
+        if (!blocked.remove(id)) {
+            blocked.add(id);
         }
         try {
-            saveInvited();
+            saveBlocked();
         } catch (IOException e) {
-            note = "Could not save who is invited.";
+            note = "Could not save who may join.";
         }
         nudge();
     }
 
-    public Set<UUID> invited() {
-        return Set.copyOf(invited);
+    public Set<UUID> allowed() {
+        Set<UUID> allowed = new HashSet<>(friends().keySet());
+        allowed.removeAll(blocked);
+        return allowed;
     }
 
-    /** The world to offer the invited, or null to stop offering it. */
+    /** The world to offer friends, or null to stop offering it. */
     public void open(Presence.World world) {
         open = world;
         nudge();
@@ -217,10 +220,10 @@ public final class Social {
         }
     }
 
-    private void saveInvited() throws IOException {
+    private void saveBlocked() throws IOException {
         Map<UUID, String> list = new LinkedHashMap<>();
-        invited.forEach(id -> list.put(id, "yes"));
-        write("invited.txt", list);
+        blocked.forEach(id -> list.put(id, "no"));
+        write("blocked.txt", list);
     }
 
     private Map<UUID, String> friends() {

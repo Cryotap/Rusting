@@ -32,7 +32,7 @@ pub const APPROVE_MODS: u8 = 8;
 pub const COPY_CODE: u8 = 40;
 pub const PASTE_CODE: u8 = 41;
 pub const TOGGLE_OPEN: u8 = 42;
-pub const INVITE: u8 = 48;
+pub const ALLOW: u8 = 48;
 pub const JOIN: u8 = 64;
 pub const REMOVE: u8 = 80;
 
@@ -47,7 +47,8 @@ pub enum Page {
 pub struct Friend {
     pub name: String,
     pub online: bool,
-    pub invited: bool,
+    /// may join our world
+    pub allowed: bool,
     /// they have swapped codes with us, so status can be seen
     pub linked: bool,
     pub world: String,
@@ -71,8 +72,8 @@ impl Friends {
             let flags = r.u8()?;
             let (world, version) = (r.str()?.to_string(), r.str()?.to_string());
             let face = if flags & 8 != 0 { Some(r.take(192)?.to_vec()) } else { None };
-            let (online, invited, linked) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
-            out.list.push(Friend { name, online, invited, linked, world, version, face });
+            let (online, allowed, linked) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+            out.list.push(Friend { name, online, allowed, linked, world, version, face });
         }
         Some(out)
     }
@@ -98,6 +99,7 @@ enum Hit {
     Settings(Section),
     Home,
     Friends,
+    Gear(usize),
     Module(usize),
     Extern(usize),
     Buy(usize),
@@ -126,6 +128,8 @@ const RETRY: Icon = [0, 0x07a, 0x086, 0x10e, 0x100, 0x101, 0x082, 0x07c, 0];
 pub struct Menu {
     pub page: Page,
     pub friends: Friends,
+    /// the friend whose settings are showing
+    settings_of: Option<usize>,
     /// 0 off, 1 on, 2 Iris not installed
     pub shaders: u8,
     pub owned: u16,
@@ -144,6 +148,7 @@ impl Default for Menu {
         Menu {
             page: Page::Title,
             friends: Friends::default(),
+            settings_of: None,
             shaders: 2,
             owned: 0,
             prices: Vec::new(),
@@ -285,17 +290,20 @@ impl Menu {
         let columns = if friends.list.len() > 4 && s.w >= 420 { 2 } else { 1 };
         let width = ((s.w - 20) / columns - 6).min(230);
         let left = s.w / 2 - (columns * (width + 6) - 6) / 2;
+        let mut bottom = [62, 62];
         for (i, friend) in friends.list.iter().enumerate() {
-            let x = left + (i as i32 % columns) * (width + 6);
-            let y = 62 + (i as i32 / columns) * 24;
-            if y + 22 > s.h {
+            let column = i % columns as usize;
+            let (x, y) = (left + column as i32 * (width + 6), bottom[column]);
+            let expanded = self.settings_of == Some(i);
+            let height = if expanded { 40 } else { 22 };
+            if y + height > s.h {
                 break;
             }
+            bottom[column] += height + 2;
             let n = i as u8;
             // the head and the world name both join
-            let joinable = friend.online;
-            let hot = joinable && self.area(s.mouse, x, y, width - 18, 22, Hit::Action(JOIN + n));
-            pill(out, x, y, width, 22, if hot { GLASS_HOT } else { GLASS });
+            let hot = friend.online && self.area(s.mouse, x, y, width, 22, Hit::Action(JOIN + n));
+            pill(out, x, y, width, height, if hot { GLASS_HOT } else { GLASS });
             out.rect(x + 4, y + 9, 4, 4, if friend.online { 0xff4a_d66d } else { 0xff6b_6b6b });
             match &friend.face {
                 Some(face) => {
@@ -307,7 +315,7 @@ impl Menu {
                 None => out.rect(x + 12, y + 3, 16, 16, 0xff3d_3531),
             }
             out.text(x + 32, y + 3, if friend.online { INK } else { MUTED }, false, &friend.name);
-            let room = ((width - if s.in_world { 96 } else { 52 }) / 6).max(0) as usize;
+            let room = ((width - 36) / 6).max(0) as usize;
             let line = if friend.online {
                 format!("{} {}", friend.world, friend.version)
             } else if friend.linked {
@@ -317,11 +325,15 @@ impl Menu {
             };
             let line: String = line.chars().take(room).collect();
             out.text(x + 32, y + 13, if hot { accent() } else { FAINT }, false, &line);
-            // there is nothing to invite anyone to outside a world
-            if s.in_world {
-                self.chip(out, s, x + width - 60, y + 4, 42, "Invite", friend.invited, INVITE + n);
+            // after the name, so it wins over joining where they overlap
+            let gx = x + 36 + friend.name.len() as i32 * 6;
+            let over = self.area(s.mouse, gx, y + 1, 11, 11, Hit::Gear(i));
+            icon(out, &GEAR, gx + 1, y + 2, if over || expanded { accent() } else { MUTED });
+            if expanded {
+                let label = if friend.allowed { "Can join: yes" } else { "Can join: no" };
+                self.chip(out, s, x + 32, y + 23, 90, label, friend.allowed, ALLOW + n);
+                self.chip(out, s, x + 126, y + 23, 44, "Remove", false, REMOVE + n);
             }
-            self.chip(out, s, x + width - 16, y + 4, 13, "x", false, REMOVE + n);
         }
         self.friends = friends;
     }
@@ -505,13 +517,24 @@ impl Menu {
             self.buttons.clear();
         }
         match hit {
-            Some(Hit::Action(a)) => (Some(a), false),
+            Some(Hit::Action(a)) => {
+                // the rows move up when one goes
+                if (REMOVE..REMOVE + 16).contains(&a) {
+                    self.settings_of = None;
+                }
+                (Some(a), false)
+            }
             Some(Hit::Settings(s)) => {
                 self.page = Page::Settings;
                 self.section = s;
                 (None, false)
             }
+            Some(Hit::Gear(i)) => {
+                self.settings_of = if self.settings_of == Some(i) { None } else { Some(i) };
+                (None, false)
+            }
             Some(Hit::Friends) => {
+                self.settings_of = None;
                 self.page = Page::Friends;
                 (None, false)
             }

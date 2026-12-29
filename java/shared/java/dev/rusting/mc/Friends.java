@@ -51,20 +51,27 @@ final class Friends {
             social.note("Your code is copied. Send it to your friend.");
         } else if (code == 41) {
             social.note(social.add(mc.keyboardHandler.getClipboard()));
+            admitAllowed();
         } else if (code == 42) {
             toggle(mc);
         } else if (code >= 48 && code < 96 && row < rows.size()) {
             Social.Row friend = rows.get(row);
             if (code < 64) {
-                social.toggleInvite(friend.id());
-                if (social.isOpen()) {
-                    Hosting.only(social.invited());
-                }
+                social.toggleAllowed(friend.id());
+                admitAllowed();
             } else if (code < 80) {
                 join(mc, screen, friend);
             } else {
                 social.remove(friend.id());
+                admitAllowed();
             }
+        }
+    }
+
+    /** Keeps the lock in step with the list while the world is open. */
+    private static void admitAllowed() {
+        if (social.isOpen() || opening) {
+            Hosting.only(social.allowed());
         }
     }
 
@@ -79,10 +86,6 @@ final class Friends {
         var server = mc.getSingleplayerServer();
         if (server == null) {
             social.note("Only the host of a world can open it.");
-            return;
-        }
-        if (social.invited().isEmpty()) {
-            social.note("Press Invite next to who may join, then try again.");
             return;
         }
         if (!server.usesAuthentication() || !Hosting.watching()) {
@@ -106,7 +109,7 @@ final class Friends {
                 return;
             }
         }
-        Hosting.only(social.invited());
+        Hosting.only(social.allowed());
         opening = true;
         took(mc, Hosting.invite(version(), mc.getUser().getProfileId(), server.getPort(), true));
     }
@@ -139,7 +142,7 @@ final class Friends {
         try {
             social.open(new Presence.World(server.getWorldData().getLevelName(), part[1],
                     InetAddress.getByName(part[3]), Integer.parseInt(part[4])));
-            social.note(why.isEmpty() ? "Your world is joinable by the friends you invited." : why);
+            social.note(why.isEmpty() ? "Your world is joinable by your friends." : why);
         } catch (UnknownHostException | NumberFormatException e) {
             social.note("Could not work out your address.");
         }

@@ -222,7 +222,7 @@ public final class Client {
         for (var row : rows) {
             var world = row.world();
             bridge.putString(row.name());
-            bridge.in.put((byte) ((world != null ? 1 : 0) | (row.invited() ? 2 : 0) | (row.linked() ? 4 : 0)
+            bridge.in.put((byte) ((world != null ? 1 : 0) | (row.allowed() ? 2 : 0) | (row.linked() ? 4 : 0)
                     | (row.face() != null ? 8 : 0)));
             bridge.putString(world == null ? "" : world.name());
             bridge.putString(world == null ? "" : world.version());

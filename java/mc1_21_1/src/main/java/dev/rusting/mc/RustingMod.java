@@ -82,7 +82,7 @@ public final class RustingMod implements ClientModInitializer {
         Tweaks.register(client);
         Wardrobe.register();
         Guards.register(client);
-        Invites.register();
+        Hosted.register();
         Friends.register(client);
         PauseButton.register(client);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {

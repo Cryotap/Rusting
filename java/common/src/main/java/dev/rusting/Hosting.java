@@ -61,9 +61,9 @@ public final class Hosting {
         return read(bridge.send(Bridge.HOST));
     }
 
-    /** Narrows the lock to the people ticked in the friends page. */
-    public static synchronized void only(java.util.Set<UUID> invited) {
-        only = invited;
+    /** Narrows the lock to the friends who have not been switched off. */
+    public static synchronized void only(java.util.Set<UUID> allowed) {
+        only = allowed;
     }
 
     /** Stop taking people in: shut the router port but keep the door locked. */
