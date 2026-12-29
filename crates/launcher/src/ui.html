@@ -107,6 +107,7 @@
 
   function render(s) {
     last = s;
+    if (s.restarting) window.close();
     $("who").textContent = s.player || (s.signedIn ? "Signed in" : "Sign in with Microsoft to play");
     $("message").textContent = s.message;
     $("play").disabled = s.busy || s.playing;

@@ -2,7 +2,7 @@
 //! window of whichever browser is installed. Nothing here is reachable from the
 //! network, and every request needs a secret made fresh at each start.
 
-use crate::{auth, game, mods, net, profile};
+use crate::{auth, game, mods, net, profile, update};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
 use rusting_core::{cosmetics, model, modules, theme, thirdparty};
@@ -45,6 +45,8 @@ struct App {
     status: Mutex<Status>,
     seen: Mutex<Instant>,
     cancel: AtomicBool,
+    /// an update is in place and the page should close for the new copy
+    restarting: AtomicBool,
 }
 
 /// 256 bits from the operating system, as hex.
@@ -217,6 +219,24 @@ fn preview(id: &str) -> String {
     format!(r#"{{"frames":[{}]}}"#, frames.join(","))
 }
 
+/// Brings the launcher up to date while its window is open, then hands over.
+fn self_update(app: &App) -> Result<String, String> {
+    let Some(found) = update::check() else {
+        return Ok("Ready".into());
+    };
+    let exe = found
+        .apply(|done, of| app.status().message = format!("Updating Rusting ({done} of {of})"))
+        .map_err(|e| format!("Could not update, so this version is still in use: {e}"))?;
+    app.status().message = "Updated. Restarting".into();
+    app.restarting.store(true, Ordering::SeqCst);
+    // the page asks once a second; let it see this and close first
+    std::thread::sleep(Duration::from_millis(2500));
+    if update::restart(&exe) {
+        std::process::exit(0);
+    }
+    Ok("Updated. Open Rusting again to use the new version.".into())
+}
+
 /// A choice made in the launcher applies to every version.
 fn wear(id: &str, on: bool) -> Result<(), String> {
     let Some(i) = modules::ALL.iter().position(|m| m.id == id && is_cosmetic(m)) else {
@@ -333,6 +353,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("playing", Json::Bool(s.playing)),
         ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
+        ("restarting", Json::Bool(app.restarting.load(Ordering::SeqCst))),
         ("mods", Json::Arr(mods)),
         ("cosmetics", Json::Arr(wearable)),
     ])
@@ -553,7 +574,8 @@ pub fn sign_in_window(url: &str, at: Option<(i32, i32)>) -> Option<Child> {
 
 fn open_window(url: &str) {
     // borderless: no title bar and no browser controls. Edge needs the second flag.
-    let flags = ["--kiosk", "--edge-kiosk-type=fullscreen"];
+    // no background mode, so the window started after an update gets these flags too
+    let flags = ["--kiosk", "--edge-kiosk-type=fullscreen", "--disable-background-mode"];
     let opened = profile::home().ok().and_then(|h| app_window(url, &h.join(".rusting").join("window"), &flags));
     if opened.is_none() {
         open_browser(url);
@@ -588,7 +610,10 @@ pub fn run() -> Result<(), String> {
         status: Mutex::new(Status { message: "Ready".into(), ..Status::default() }),
         seen: Mutex::new(Instant::now()),
         cancel: AtomicBool::new(false),
+        restarting: AtomicBool::new(false),
     });
+    update::tidy();
+    app.job(self_update);
     let url = format!("http://{host}/?k={}", app.open_key);
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
         println!("{url}");

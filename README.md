@@ -134,6 +134,12 @@ Under Assist. A guard only cancels a click of your own; sneak to do it anyway.
 * **Commands:** `.help`, `.calc`, `.wp` (waypoints with a beacon), `.timer`,
   `.todo`. They are answered on your machine and never sent to the server.
 
+## Updates
+
+The launcher checks the latest release when it opens. If there is a newer one it
+downloads the launcher and jars, checks each against the published SHA-512,
+swaps them in and restarts. Copies you build yourself never update.
+
 ## Safety mods
 
 On by default.

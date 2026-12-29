@@ -4,7 +4,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const HOSTS: [&str; 13] = [
+const HOSTS: [&str; 14] = [
+    // release downloads, for updates
+    "github.com",
     "api.modrinth.com",
     "cdn.modrinth.com",
     "meta.fabricmc.net",

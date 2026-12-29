@@ -45,7 +45,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked
-      - run: cargo build --release --locked
+      - name: build, telling the launcher where its updates come from
+        run: cargo build --release --locked
+        env:
+          RUSTING_BUILD: ${{ github.run_number }}
+          RUSTING_FEED: https://github.com/${{ github.repository }}/releases/download/${{ env.PUBLIC_TAG }}/
       - name: Stage release files
         if: github.event_name != 'pull_request'
         shell: bash
@@ -202,6 +206,9 @@ jobs:
           tar -C linux -czf out/Rusting-linux-x86_64.tar.gz Rusting
           (cd windows && zip -qr ../out/Rusting-windows-x86_64.zip Rusting)
           (cd mac && zip -qr ../out/Rusting-macos-apple-silicon.zip Rusting.app)
+          # what installed launchers read to update themselves
+          (cd built && echo "build ${{ github.run_number }}" &&
+            sha512sum rusting-linux-x86_64 rusting-windows-x86_64.exe rusting-macos-aarch64 *.jar) > out/update.txt
       - name: Upload to draft release
         uses: softprops/action-gh-release@v3
         with:

@@ -6,11 +6,13 @@ mod mrpack;
 mod net;
 mod profile;
 mod ui;
+mod update;
 
 use rusting_core::state::Config;
 use rusting_core::{hash, replay, thirdparty};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use ui::BUILDS;
 
 const HELP: &str = "Rusting Client
 
