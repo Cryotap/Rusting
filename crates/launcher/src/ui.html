@@ -56,6 +56,10 @@
   #themes button{width:7rem;padding:.6rem;border-radius:1rem;border:2px solid transparent;background:#ffffff0a}
   #themes button[aria-pressed=true]{border-color:#fff}
   #themes b{display:block;height:3.4rem;border-radius:.6rem;margin-bottom:.4rem}
+  #friends form{display:flex;gap:.5rem;margin:.8rem 0}
+  #friends input{flex:1;min-width:0;font:inherit;color:inherit;background:#ffffff0f;border:1px solid #ffffff30;border-radius:.6rem;padding:.5rem .7rem}
+  #friends button{font:inherit;color:inherit;background:#ffffff1a;border:0;border-radius:.6rem;padding:.5rem .9rem;cursor:pointer}
+  #people div{display:flex;justify-content:space-between;align-items:center;padding:.25rem 0}
 </style>
 <header>
   <p class="who" id="who"></p>
@@ -77,11 +81,18 @@
   <canvas id="stage" aria-label="Animated 3D preview. Drag to turn."></canvas>
 </div>
 <div class="panel" id="themes" hidden></div>
+<div class="panel" id="friends" hidden>
+  <p>Add each other by Minecraft name. To host, open your world to LAN and type .invite in chat (.invite internet for friends away from home).</p>
+  <form id="befriend"><input id="name" maxlength="16" placeholder="Friend's Minecraft name" aria-label="Friend's Minecraft name"><button>Add</button></form>
+  <div id="people"></div>
+  <form id="join"><input id="code" maxlength="90" placeholder="Paste a friend's invite" aria-label="Invite from a friend"><button>Join</button></form>
+</div>
 <footer>
   <nav>
     <button data-panel="mods" aria-expanded="false">Mods</button>
     <button data-panel="cosmetics" aria-expanded="false">Cosmetics</button>
     <button data-panel="themes" aria-expanded="false">Themes</button>
+    <button data-panel="friends" aria-expanded="false">Friends</button>
     <button id="account"></button>
   </nav>
   <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
@@ -125,6 +136,7 @@
       $("versions").value = version;
     }
     $("versions").disabled = s.busy || s.playing;
+    circle(s);
     const signature = JSON.stringify(s.mods);
     if (signature === drawn) return;
     drawn = signature;
@@ -137,6 +149,30 @@
       return row;
     }));
   }
+
+  let listed = "";
+  function circle(s) {
+    const signature = JSON.stringify(s.friends);
+    if (signature === listed) return;
+    listed = signature;
+    $("people").replaceChildren(...s.friends.map(friend => {
+      const row = make("div"), remove = make("button", { textContent: "Remove", type: "button" });
+      remove.onclick = () => call("POST", "unfriend", `&id=${friend.id}`);
+      row.append(make("span", { textContent: friend.name }), remove);
+      return row;
+    }));
+  }
+
+  // names and invites are letters, digits, _ . and : only, so they go in the address as they are
+  $("befriend").onsubmit = e => {
+    e.preventDefault();
+    call("POST", "befriend", `&name=${$("name").value.replace(/\W/g, "")}`);
+    $("name").value = "";
+  };
+  $("join").onsubmit = e => {
+    e.preventDefault();
+    call("POST", "join", `&code=${$("code").value.replace(/[^a-z0-9.:]/gi, "")}`);
+  };
 
   function wardrobe(s) {
     const signature = JSON.stringify(s.cosmetics);

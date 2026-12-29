@@ -7,6 +7,7 @@ pub mod cosmetics;
 pub mod extras;
 pub mod figure;
 pub mod hash;
+pub mod host;
 pub mod hud;
 pub mod info;
 pub mod jni;

@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /** Loads the Rust core and owns the two buffers it talks through. */
 final class Bridge {
-    static final int INIT = 0, HUD = 1, TICK = 2, MENU = 3, CLICK = 4, OPEN = 5, PEERS = 6, FLUSH = 8, INFO = 9, AUTH = 10, SHADERS = 11, SHOP = 12, BEHAVE = 13, CHAT_IN = 14, CHAT_OUT = 15, MODEL = 16, SKIN = 17;
+    static final int INIT = 0, HUD = 1, TICK = 2, MENU = 3, CLICK = 4, OPEN = 5, PEERS = 6, FLUSH = 8, INFO = 9, AUTH = 10, SHADERS = 11, SHOP = 12, BEHAVE = 13, CHAT_IN = 14, CHAT_OUT = 15, MODEL = 16, SKIN = 17, HOST = 18, ADMIT = 19, UNHOST = 20;
 
     final ByteBuffer in = direct(32 * 1024);
     final ByteBuffer out = direct(1024 * 1024);

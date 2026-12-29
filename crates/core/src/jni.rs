@@ -3,6 +3,7 @@
 //! Using direct byte buffers means we need exactly two JNI functions, so there
 //! is no binding crate here.
 
+use crate::host;
 use crate::behave::{self, Behave, Now};
 use crate::hud::{Frame, Hud};
 use crate::menu::{self, Menu, Page, Screen};
@@ -18,6 +19,7 @@ use crate::tools::Tools;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 pub const INIT: i32 = 0;
@@ -37,6 +39,9 @@ pub const CHAT_IN: i32 = 14;
 pub const CHAT_OUT: i32 = 15;
 pub const MODEL: i32 = 16;
 pub const SKIN: i32 = 17;
+pub const HOST: i32 = 18;
+pub const ADMIT: i32 = 19;
+pub const UNHOST: i32 = 20;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -324,9 +329,78 @@ impl Client {
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }
+            HOST => {
+                if r.u8()? != 0 {
+                    let (version, own) = (r.str()?, r.str()?);
+                    let port = u16::try_from(r.i32()?).ok()?;
+                    let internet = r.u8()? != 0;
+                    self.invite(version, own, port, internet);
+                }
+                // an answer from the router arrives some ticks later
+                let (note, code) = ANSWER.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+                for part in [note, code] {
+                    out.raw(&[&(part.len() as u16).to_le_bytes(), part.as_bytes()]);
+                }
+            }
+            ADMIT => {
+                let (own, player) = (r.str()?, r.str()?);
+                let authenticated = r.u8()? != 0;
+                let root = self.dir.parent().unwrap_or(&self.dir);
+                out.raw(&[&[u8::from(host::admit(root, own, player, authenticated))]]);
+            }
+            UNHOST => unhost(),
             _ => return None,
         }
         Some(())
+    }
+
+    fn invite(&mut self, version: &str, own: &str, port: u16, internet: bool) {
+        let root = self.dir.parent().unwrap_or(&self.dir);
+        let Some(own) = host::plain_id(own) else { return };
+        if host::friends(root).is_empty() {
+            return answer("Add your friends in the Rusting launcher first, then try again.", String::new());
+        }
+        let version = version.to_string();
+        let make = move |address| host::Invite { version, host: own, address, port }.code();
+        if !internet {
+            return match host::local_address() {
+                Some(ip) => answer("Invite copied, for friends on your network. It contains your local address.", make(ip)),
+                None => answer("This computer has no network address.", String::new()),
+            };
+        }
+        answer("Asking your router to open the port...", String::new());
+        let started = CLOSINGS.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            let Some(router) = host::Router::find() else {
+                return answer("No router with UPnP found. Turn UPnP on, or forward the port yourself.", String::new());
+            };
+            match router.open(port) {
+                Ok(_) if CLOSINGS.load(Ordering::SeqCst) != started => router.close(port),
+                Ok(ip) => {
+                    *OPENED.lock().unwrap_or_else(|e| e.into_inner()) = Some((router, port));
+                    answer("Invite copied. It contains your IP address, so send it only to your friend.", make(ip));
+                }
+                Err(why) => answer(&format!("Could not open to the internet: {why}."), String::new()),
+            }
+        });
+    }
+}
+
+/// Goes up when a world closes, so a late answer from the router is undone.
+static CLOSINGS: AtomicU32 = AtomicU32::new(0);
+/// What to tell the host next, and the invite to copy with it.
+static ANSWER: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// The port we asked the router to open, so it can be closed again.
+static OPENED: Mutex<Option<(host::Router, u16)>> = Mutex::new(None);
+
+fn answer(note: &str, code: String) {
+    *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some((note.to_string(), code));
+}
+
+fn unhost() {
+    CLOSINGS.fetch_add(1, Ordering::SeqCst);
+    if let Some((router, port)) = OPENED.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        router.close(port);
     }
 }
 

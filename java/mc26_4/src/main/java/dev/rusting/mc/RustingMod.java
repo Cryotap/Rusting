@@ -62,6 +62,7 @@ public final class RustingMod implements ClientModInitializer {
         Tweaks.register(client);
         Wardrobe.register();
         Guards.register(client);
+        Invites.register();
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             Borderless.tick(mc, client.borderless());
             client.identify(mc.getUser().getProfileId());
