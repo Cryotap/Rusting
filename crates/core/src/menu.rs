@@ -282,15 +282,20 @@ impl Menu {
             let label = if friends.open { "Joinable: on" } else { "Joinable: off" };
             self.chip(out, s, start + 200, 30, 104, label, friends.open, TOGGLE_OPEN);
         }
-        out.text(s.w / 2, 49, MUTED, true, &friends.note);
+        let lines = wrap(&friends.note, ((s.w - 16) / 6).max(1) as usize);
+        for (i, line) in lines.iter().enumerate() {
+            out.text(s.w / 2, 49 + i as i32 * 10, MUTED, true, line);
+        }
+        // everything below moves down when the note needs more than one line
+        let extra = lines.len().saturating_sub(1) as i32 * 10;
         if friends.list.is_empty() {
-            out.text(s.w / 2, 70, MUTED, true, "Send a friend your code and paste theirs.");
+            out.text(s.w / 2, 70 + extra, MUTED, true, "Send a friend your code and paste theirs.");
         }
 
         let columns = if friends.list.len() > 4 && s.w >= 420 { 2 } else { 1 };
         let width = ((s.w - 20) / columns - 6).min(230);
         let left = s.w / 2 - (columns * (width + 6) - 6) / 2;
-        let mut bottom = [62, 62];
+        let mut bottom = [62 + extra; 2];
         for (i, friend) in friends.list.iter().enumerate() {
             let column = i % columns as usize;
             let (x, y) = (left + column as i32 * (width + 6), bottom[column]);
@@ -611,4 +616,19 @@ fn wordmark(cx: i32, y: i32, out: &mut Writer) {
     out.rect(cx - 36, y + 29, 8, 1, accent());
     out.text(cx, y + 26, accent(), true, "CLIENT");
     out.rect(cx + 28, y + 29, 8, 1, accent());
+}
+
+/// Breaks text between words so no line is wider than `room` characters.
+fn wrap(text: &str, room: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= room => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines
 }

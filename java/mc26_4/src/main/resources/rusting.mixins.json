@@ -5,6 +5,7 @@
   "client": [
     "HurtShakeMixin",
     "LoginGateMixin",
+    "ToastMixin",
     "PlayerSkinMixin",
     "ZoomMixin"
   ],

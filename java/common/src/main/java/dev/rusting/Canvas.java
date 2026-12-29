@@ -17,4 +17,24 @@ public interface Canvas {
 
     /** Show the player a web page. */
     default void link(String url) {}
+
+    /** Keeps everything working but draws nothing, for when a menu covers the game. */
+    static Canvas hidden(Canvas real) {
+        return new Canvas() {
+            @Override
+            public void particle(double x, double y, double z, int rgb, float scale) {
+                real.particle(x, y, z, rgb, scale);
+            }
+
+            @Override
+            public void action(int code) {
+                real.action(code);
+            }
+
+            @Override
+            public void link(String url) {
+                real.link(url);
+            }
+        };
+    }
 }

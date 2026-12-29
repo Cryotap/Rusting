@@ -1,6 +1,7 @@
 package dev.rusting.mc;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.rusting.Canvas;
 import dev.rusting.Client;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -142,7 +143,8 @@ public final class RustingMod implements ClientModInitializer {
         client.hud(new Client.Hud(canvas.width(), canvas.height(), mc.getFps(), info == null ? -1 : info.getLatency(),
                 player.getX(), player.getY(), player.getZ(), player.getYRot(),
                 (int) (mc.level.getOverworldClockTime() % 24000), keys, left, max,
-                player.getFoodData().getSaturationLevel(), effectsNow, vitalsNow), canvas);
+                player.getFoodData().getSaturationLevel(), effectsNow, vitalsNow),
+                Overlays.covered(mc) ? Canvas.hidden(canvas) : canvas);
     }
 
     private static List<Client.Effect> effects(LocalPlayer player) {
