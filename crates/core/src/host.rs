@@ -3,7 +3,7 @@
 //! Mojang's own login proves who is joining and encrypts the connection.
 
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket, ToSocketAddrs};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -174,39 +174,99 @@ fn exchange(address: SocketAddr, request: &str) -> Option<String> {
     reply.split_whitespace().nth(1).is_some_and(|status| status == "200").then_some(reply)
 }
 
+/// The addresses this computer has on private networks. The one the internet is
+/// reached through comes first, but with a VPN or virtual adapter in the way the
+/// home network is one of the others.
+fn home_addresses() -> Vec<Ipv4Addr> {
+    let name = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::fs::read_to_string("/proc/sys/kernel/hostname"))
+        .unwrap_or_default();
+    let named = (name.trim(), 0u16).to_socket_addrs().into_iter().flatten().filter_map(|a| match a.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    });
+    let mut found: Vec<Ipv4Addr> = Vec::new();
+    for ip in local_address().into_iter().chain(named) {
+        if ip.is_private() && !found.contains(&ip) && found.len() < 6 {
+            found.push(ip);
+        }
+    }
+    found
+}
+
+/// Where home routers nearly always sit.
+fn likely_routers(own: Ipv4Addr) -> impl Iterator<Item = Ipv4Addr> {
+    let [a, b, c, d] = own.octets();
+    [1, 254].into_iter().filter(move |&last| last != d).map(move |last| Ipv4Addr::new(a, b, c, last))
+}
+
+/// Asks for a router, both by shouting to the whole network and by asking the
+/// likely addresses directly. The direct question still gets through when the
+/// firewall or the network drops the other kind.
+fn search(socket: &UdpSocket, own: Ipv4Addr) {
+    let everyone = Ipv4Addr::new(239, 255, 255, 250);
+    for to in std::iter::once(everyone).chain(likely_routers(own)) {
+        for kind in SEARCHES {
+            let ask = format!(
+                "M-SEARCH * HTTP/1.1\r\nHOST: {to}:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n\
+                 ST: urn:schemas-upnp-org:{kind}\r\n\r\n"
+            );
+            let _ = socket.send_to(ask.as_bytes(), (to, 1900));
+        }
+    }
+}
+
 impl Router {
     pub fn find() -> Option<Router> {
-        // searching from the home network's own address keeps the question off
-        // virtual adapters, which Windows may otherwise choose
-        let socket = UdpSocket::bind((local_address()?, 0)).ok()?;
-        socket.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-        // routers differ in which of these they answer to, and UDP can lose one
-        let search = || {
-            for kind in SEARCHES {
-                let ask = format!(
-                    "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n\
-                     ST: urn:schemas-upnp-org:{kind}\r\n\r\n"
-                );
-                let _ = socket.send_to(ask.as_bytes(), (Ipv4Addr::new(239, 255, 255, 250), 1900));
-            }
-        };
-        search();
+        let sockets: Vec<(UdpSocket, Ipv4Addr)> = home_addresses()
+            .into_iter()
+            .filter_map(|own| {
+                let socket = UdpSocket::bind((own, 0)).ok()?;
+                socket.set_nonblocking(true).ok()?;
+                Some((socket, own))
+            })
+            .collect();
+        sockets.iter().for_each(|(socket, own)| search(socket, *own));
         let mut again = Some(Instant::now() + Duration::from_secs(1));
         let until = Instant::now() + Duration::from_secs(3);
         let mut buffer = [0u8; 2048];
-        while Instant::now() < until {
+        let mut tried: Vec<(SocketAddr, String)> = Vec::new();
+        while !sockets.is_empty() && Instant::now() < until {
             if again.is_some_and(|at| Instant::now() >= at) {
                 again = None;
-                search();
+                sockets.iter().for_each(|(socket, own)| search(socket, *own));
             }
-            let Ok((read, SocketAddr::V4(from))) = socket.recv_from(&mut buffer) else { continue };
-            let Some((address, path)) = location(&String::from_utf8_lossy(&buffer[..read]), *from.ip()) else { continue };
-            let get = format!("GET {path} HTTP/1.0\r\nHost: {address}\r\n\r\n");
-            if let Some((service, path)) = exchange(address, &get).as_deref().and_then(service) {
-                return Some(Router { address, path, service });
+            let mut quiet = true;
+            for (socket, _) in &sockets {
+                let Ok((read, SocketAddr::V4(from))) = socket.recv_from(&mut buffer) else { continue };
+                quiet = false;
+                let Some(found) = location(&String::from_utf8_lossy(&buffer[..read]), *from.ip()) else { continue };
+                // a router answers many times over; read each description once
+                if tried.contains(&found) || tried.len() >= 8 {
+                    continue;
+                }
+                tried.push(found.clone());
+                let (address, path) = found;
+                let get = format!("GET {path} HTTP/1.0\r\nHost: {address}\r\n\r\n");
+                if let Some((service, path)) = exchange(address, &get).as_deref().and_then(service) {
+                    return Some(Router { address, path, service });
+                }
+            }
+            if quiet {
+                std::thread::sleep(Duration::from_millis(30));
             }
         }
         None
+    }
+
+    /// This computer's address as the router sees it.
+    fn inside(&self) -> Option<Ipv4Addr> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        socket.connect(self.address).ok()?;
+        match socket.local_addr().ok()?.ip() {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(_) => None,
+        }
     }
 
     fn order(&self, action: &str, arguments: &str) -> Option<String> {
@@ -237,7 +297,7 @@ impl Router {
         if !public(outside) {
             return Err("your provider shares one address between homes, so friends cannot reach you directly");
         }
-        let inside = local_address().ok_or("this computer has no network address")?;
+        let inside = self.inside().ok_or("this computer has no network address")?;
         let arguments = format!(
             "<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol>\
              <NewInternalPort>{port}</NewInternalPort><NewInternalClient>{inside}</NewInternalClient>\
@@ -260,6 +320,12 @@ mod tests {
     use super::*;
 
     const HOST: &str = "069a79f444e94726a5befca90e38aaf5";
+
+    #[test]
+    fn asks_the_likely_routers_but_not_itself() {
+        let asked: Vec<_> = super::likely_routers(Ipv4Addr::new(192, 168, 1, 254)).collect();
+        assert_eq!(asked, [Ipv4Addr::new(192, 168, 1, 1)]);
+    }
 
     #[test]
     fn only_friends_the_host_and_checked_accounts_get_in() {

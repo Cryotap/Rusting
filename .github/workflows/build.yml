@@ -43,15 +43,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, target: linux-x86_64, lib: librusting_core.so, exe: rusting, out_exe: rusting-linux-x86_64 }
-          - { os: windows-latest, target: windows-x86_64, lib: rusting_core.dll, exe: rusting.exe, out_exe: rusting-windows-x86_64.exe }
-          - { os: macos-latest, target: macos-aarch64, lib: librusting_core.dylib, exe: rusting, out_exe: rusting-macos-aarch64 }
+          - { os: ubuntu-22.04, target: linux-x86_64, lib: librusting_core.so, exe: rusting, out_exe: rusting-linux-x86_64, triple: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, target: windows-x86_64, lib: rusting_core.dll, exe: rusting.exe, out_exe: rusting-windows-x86_64.exe, triple: x86_64-pc-windows-msvc }
+          # arm64 Mac machines are often unavailable, and an Intel one builds the same thing
+          - { os: macos-15-intel, target: macos-aarch64, lib: librusting_core.dylib, exe: rusting, out_exe: rusting-macos-aarch64, triple: aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked
+      - run: rustup target add ${{ matrix.triple }}
       - name: build, telling the launcher where its updates come from
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target ${{ matrix.triple }}
         env:
           RUSTING_BUILD: ${{ github.run_number }}
           RUSTING_FEED: https://github.com/${{ github.repository }}/releases/download/${{ env.PUBLIC_TAG }}/
@@ -60,8 +62,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p staging
-          cp "target/release/${{ matrix.lib }}" "staging/${{ matrix.target }}--${{ matrix.lib }}"
-          cp "target/release/${{ matrix.exe }}" "staging/${{ matrix.out_exe }}"
+          cp "target/${{ matrix.triple }}/release/${{ matrix.lib }}" "staging/${{ matrix.target }}--${{ matrix.lib }}"
+          cp "target/${{ matrix.triple }}/release/${{ matrix.exe }}" "staging/${{ matrix.out_exe }}"
       - name: Upload to draft release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v3
