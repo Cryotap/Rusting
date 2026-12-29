@@ -56,7 +56,12 @@ public final class Presence {
             in.get(address);
             int port = in.getShort() & 0xffff;
             String version = take(in);
-            return new World(take(in), version, InetAddress.getByAddress(address), port);
+            InetAddress ip = InetAddress.getByAddress(address);
+            // addresses that could only point back at you, or at everyone, are no world
+            if (port == 0 || ip.isAnyLocalAddress() || ip.isLoopbackAddress() || ip.isMulticastAddress()) {
+                return null;
+            }
+            return new World(take(in), version, ip, port);
         } catch (RuntimeException broken) {
             return null;
         }
@@ -71,6 +76,7 @@ public final class Presence {
     private static String take(ByteBuffer in) {
         byte[] bytes = new byte[in.get() & 0xff];
         in.get(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
+        // shown on screen, so no control or colour codes from the other end
+        return new String(bytes, StandardCharsets.UTF_8).replaceAll("[\\p{Cntrl}\u00a7]", "");
     }
 }

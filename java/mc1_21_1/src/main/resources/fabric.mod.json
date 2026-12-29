@@ -3,6 +3,7 @@
   "id": "rusting",
   "version": "0.1.0",
   "name": "Rusting Client",
+  "icon": "assets/rusting/icon.png",
   "description": "Menu, HUD, cosmetics and ghost replays, powered by a Rust core.",
   "license": "MIT",
   "environment": "client",

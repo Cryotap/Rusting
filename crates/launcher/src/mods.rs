@@ -165,14 +165,19 @@ pub fn sync(instance: &Path, mc: &str) -> Result<Vec<String>, String> {
         _ => BTreeMap::new(),
     };
 
-    let mut managed = BTreeMap::new();
-    for r in &plan {
+    // checked and fetched several at a time, each verified before it is kept
+    let fetched = net::parallel(&plan, |r| {
         let dest = dir.join(&r.file);
         let current = std::fs::read(&dest).is_ok_and(|b| rusting_core::hash::sha512(&b) == r.sha512);
-        if !current {
-            println!("  downloading {}", r.file);
-            net::download(&r.url, &dest, &r.sha512)?;
+        if current {
+            return Ok(());
         }
+        println!("  downloading {}", r.file);
+        net::download(&r.url, &dest, &r.sha512)
+    });
+    fetched.into_iter().collect::<Result<(), String>>()?;
+    let mut managed = BTreeMap::new();
+    for r in &plan {
         managed.insert(r.file.clone(), Json::Str(r.owner.into()));
     }
     for (name, owner) in old {

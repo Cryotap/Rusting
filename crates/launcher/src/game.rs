@@ -340,6 +340,43 @@ fn fill(template: &str, values: &[(&str, String)]) -> String {
     values.iter().fold(template.to_string(), |s, (k, v)| s.replace(&format!("${{{k}}}"), v))
 }
 
+/// How much the game may use: half of what the computer has, so there is always
+/// room for everything else, and never more than it benefits from.
+fn heap_limit(installed_mb: Option<u64>) -> u64 {
+    installed_mb.map_or(3072, |total| (total / 2).clamp(1536, 4096))
+}
+
+#[cfg(windows)]
+fn installed_memory() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatus {
+        length: u32,
+        load: u32,
+        total: u64,
+        rest: [u64; 6],
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut MemoryStatus) -> i32;
+    }
+    let mut status = MemoryStatus { length: std::mem::size_of::<MemoryStatus>() as u32, load: 0, total: 0, rest: [0; 6] };
+    // the structure is ours, sized as Windows documents it
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.total >> 20)
+}
+
+#[cfg(target_os = "macos")]
+fn installed_memory() -> Option<u64> {
+    let out = net::quiet("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+    String::from_utf8(out.stdout).ok()?.trim().parse::<u64>().ok().map(|bytes| bytes >> 20)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn installed_memory() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
+    line.split_whitespace().nth(1)?.parse::<u64>().ok().map(|kb| kb >> 10)
+}
+
 fn command_line(install: &Install, mc: &str, game: &Path, who: &Session) -> Result<Vec<String>, String> {
     let separator = if cfg!(windows) { ";" } else { ":" };
     let text = |p: &Path| p.to_string_lossy().into_owned();
@@ -365,7 +402,7 @@ fn command_line(install: &Install, mc: &str, game: &Path, who: &Session) -> Resu
         ("launcher_name", "rusting".into()),
         ("launcher_version", env!("CARGO_PKG_VERSION").into()),
     ];
-    let mut args = vec!["-Xmx4G".to_string()];
+    let mut args = vec![format!("-Xmx{}M", heap_limit(installed_memory()))];
     let of = |j: &Json, part: &str, out: &mut Vec<String>| arguments(j.get("arguments").and_then(|a| a.get(part)), out);
     of(&install.version, "jvm", &mut args);
     of(&install.fabric, "jvm", &mut args);
@@ -402,6 +439,14 @@ mod tests {
         assert!(stays_inside("lib/a/link", "../b/file"));
         assert!(!stays_inside("lib/link", "../../file"));
         assert!(!stays_inside("link", "/usr/bin/sh"));
+    }
+
+    #[test]
+    fn game_memory_leaves_room_for_the_computer() {
+        assert_eq!(heap_limit(Some(16_000)), 4096);
+        assert_eq!(heap_limit(Some(6_000)), 3000);
+        assert_eq!(heap_limit(Some(2_000)), 1536);
+        assert_eq!(heap_limit(None), 3072);
     }
 
     #[test]

@@ -76,6 +76,8 @@ pub fn get(url: &str, query: &[(&str, &str)]) -> Result<String, String> {
 pub fn download(url: &str, dest: &Path, sha512: &str) -> Result<(), String> {
     let part = dest.with_extension("part");
     let mut c = curl(url)?;
+    // a dropped or stalled transfer is tried again instead of being waited out
+    c.args(["--retry", "2", "--speed-limit", "1000", "--speed-time", "30"]);
     c.arg("--output").arg(&part).args(["--", url]);
     run(c)?;
     let bytes = std::fs::read(&part).map_err(|e| e.to_string())?;

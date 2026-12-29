@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,6 +41,8 @@ public final class Social {
     private final Map<UUID, Presence.World> online = new ConcurrentHashMap<>();
     private final Map<UUID, byte[]> pictures = new ConcurrentHashMap<>();
     private final Set<UUID> told = new HashSet<>();
+    /** The lists as last read or written; the menu asks for them every frame. */
+    private final Map<String, Map<UUID, String>> lists = new ConcurrentHashMap<>();
     private final Object wake = new Object();
     private volatile Presence.World open;
     private volatile String note = "";
@@ -242,6 +245,10 @@ public final class Social {
 
     /** "id, tab, value" lines; friends.txt is shared with the launcher. */
     private Map<UUID, String> read(String file) {
+        return new LinkedHashMap<>(lists.computeIfAbsent(file, this::load));
+    }
+
+    private Map<UUID, String> load(String file) {
         Map<UUID, String> out = new LinkedHashMap<>();
         try {
             for (String line : Files.readAllLines(root.resolve(file), StandardCharsets.UTF_8)) {
@@ -259,7 +266,11 @@ public final class Social {
     private void write(String file, Map<UUID, String> lines) throws IOException {
         StringBuilder text = new StringBuilder();
         lines.forEach((id, value) -> text.append(plain(id)).append('\t').append(value).append('\n'));
-        Files.writeString(root.resolve(file), text);
+        // written aside and swapped in, so a crash cannot leave half a list
+        Path fresh = root.resolve(file + ".new");
+        Files.writeString(fresh, text);
+        Files.move(fresh, root.resolve(file), StandardCopyOption.REPLACE_EXISTING);
+        lists.put(file, new LinkedHashMap<>(lines));
     }
 
     private static String plain(UUID id) {

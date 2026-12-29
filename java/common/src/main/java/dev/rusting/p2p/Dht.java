@@ -44,7 +44,9 @@ public final class Dht implements AutoCloseable {
     public Dht(List<InetSocketAddress> entry) throws IOException {
         this.socket = new DatagramSocket();
         this.entry = entry;
-        new SecureRandom().nextBytes(self);
+        SecureRandom random = new SecureRandom();
+        random.nextBytes(self);
+        transaction = random.nextInt(0x10000);
     }
 
     /** Publishes {@code value}; returns how many computers took it. */
@@ -124,7 +126,8 @@ public final class Dht implements AutoCloseable {
                         try {
                             InetAddress ip = InetAddress.getByAddress(Arrays.copyOfRange(nodes, i + 20, i + 24));
                             int port = (nodes[i + 24] & 0xff) << 8 | nodes[i + 25] & 0xff;
-                            if (port != 0) {
+                            // a stranger must not be able to aim us at things on the home network
+                            if (port != 0 && (routable(ip) || !routable(node.address().getAddress()))) {
                                 ahead.put(goal.xor(new BigInteger(1, Arrays.copyOfRange(nodes, i, i + 20))),
                                         new InetSocketAddress(ip, port));
                             }
@@ -141,6 +144,11 @@ public final class Dht implements AutoCloseable {
                     .limit(8).map(Map.Entry::getValue).toList();
         }
         return answered.values().stream().limit(8).toList();
+    }
+
+    private static boolean routable(InetAddress ip) {
+        return ip != null && !(ip.isAnyLocalAddress() || ip.isLoopbackAddress() || ip.isSiteLocalAddress()
+                || ip.isLinkLocalAddress() || ip.isMulticastAddress());
     }
 
     private int send(InetSocketAddress to, String query, Map<String, Object> args) {
@@ -184,7 +192,7 @@ public final class Dht implements AutoCloseable {
                 Node node = waiting.get(id);
                 // only from whom we asked
                 if (node != null && (node.address().isUnresolved()
-                        || node.address().getPort() == packet.getPort())) {
+                        || node.address().equals(packet.getSocketAddress()))) {
                     waiting.remove(id);
                     if (message.get("r") instanceof Map<?, ?> fields) {
                         reply.accept(new Node((InetSocketAddress) packet.getSocketAddress(), null), fields);

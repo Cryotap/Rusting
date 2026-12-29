@@ -259,7 +259,7 @@ fn self_update(app: &App) -> Result<String, String> {
     app.status().message = "Updated. Restarting".into();
     app.closing.store(true, Ordering::SeqCst);
     // the page asks once a second; let it see this and close first
-    std::thread::sleep(Duration::from_millis(2500));
+    std::thread::sleep(Duration::from_millis(1500));
     if update::restart(&exe) {
         std::process::exit(0);
     }
@@ -527,7 +527,7 @@ fn serve(app: Arc<App>, mut stream: TcpStream) {
     let head = format!(
         "HTTP/1.1 {code} {}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\
          Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\
-         Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+         Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
          connect-src 'self'; frame-ancestors 'none'\r\n\r\n",
         if code == 200 { "OK" } else { "Refused" },
         body.len()

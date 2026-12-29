@@ -240,6 +240,11 @@ public final class Share {
                 long now = System.currentTimeMillis();
                 Map<UUID, Integer> result = new HashMap<>();
                 int asked = 0;
+                // a long stay on a big server must not keep every player ever seen
+                if (seen.size() > 512) {
+                    seen.clear();
+                    skins.keySet().retainAll(nearby);
+                }
                 for (UUID id : nearby) {
                     Seen known = seen.get(id);
                     // offline-mode servers make up their own ids, which Mojang cannot answer
