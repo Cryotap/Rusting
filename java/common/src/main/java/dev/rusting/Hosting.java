@@ -13,6 +13,8 @@ public final class Hosting {
     private static boolean locked;
     private static boolean watching;
     private static String host = "";
+    /** When set, the only friends who may come in. */
+    private static java.util.Set<UUID> only;
 
     /** A message for the player, and the invite to copy if there is one. */
     public record Reply(String note, String code) {
@@ -27,6 +29,9 @@ public final class Hosting {
         watching = true;
         if (!locked) {
             return true;
+        }
+        if (only != null && !only.contains(player) && !player.toString().equals(host)) {
+            return false;
         }
         bridge.putString(host);
         bridge.putString(player.toString());
@@ -56,10 +61,24 @@ public final class Hosting {
         return read(bridge.send(Bridge.HOST));
     }
 
+    /** Narrows the lock to the people ticked in the friends page. */
+    public static synchronized void only(java.util.Set<UUID> invited) {
+        only = invited;
+    }
+
+    /** Stop taking people in: shut the router port but keep the door locked. */
+    public static synchronized void shut() {
+        if (locked) {
+            only = java.util.Set.of();
+            bridge.send(Bridge.UNHOST);
+        }
+    }
+
     /** The world has closed: lift the lock and close the router port. */
     public static synchronized void close() {
         if (locked) {
             locked = false;
+            only = null;
             bridge.send(Bridge.UNHOST);
         }
     }

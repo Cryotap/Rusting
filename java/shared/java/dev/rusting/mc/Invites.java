@@ -15,7 +15,12 @@ import net.minecraft.network.chat.Component;
 final class Invites {
     static void register() {
         ClientSendMessageEvents.ALLOW_CHAT.register(Invites::chat);
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> show(mc, Hosting.poll()));
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            Hosting.Reply reply = Hosting.poll();
+            if (!Friends.took(mc, reply)) {
+                show(mc, reply);
+            }
+        });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> Hosting.close());
     }
 

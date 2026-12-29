@@ -28,10 +28,54 @@ pub const BUY: u8 = 16;
 /// Handled inside the core; Java never sees it.
 pub const APPROVE_MODS: u8 = 8;
 
+/// Button codes for the friends page; the rows add their index.
+pub const COPY_CODE: u8 = 40;
+pub const PASTE_CODE: u8 = 41;
+pub const TOGGLE_OPEN: u8 = 42;
+pub const INVITE: u8 = 48;
+pub const JOIN: u8 = 64;
+pub const REMOVE: u8 = 80;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
     Title,
     Settings,
+    Friends,
+}
+
+#[derive(Default)]
+pub struct Friend {
+    pub name: String,
+    pub online: bool,
+    pub invited: bool,
+    /// they have swapped codes with us, so status can be seen
+    pub linked: bool,
+    pub world: String,
+    pub version: String,
+    /// 8 by 8 RGB
+    pub face: Option<Vec<u8>>,
+}
+
+#[derive(Default)]
+pub struct Friends {
+    pub open: bool,
+    pub note: String,
+    pub list: Vec<Friend>,
+}
+
+impl Friends {
+    pub fn read(r: &mut crate::wire::Reader) -> Option<Friends> {
+        let mut out = Friends { open: r.u8()? != 0, note: r.str()?.to_string(), list: Vec::new() };
+        for _ in 0..r.u8()?.min(16) {
+            let name = r.str()?.to_string();
+            let flags = r.u8()?;
+            let (world, version) = (r.str()?.to_string(), r.str()?.to_string());
+            let face = if flags & 8 != 0 { Some(r.take(192)?.to_vec()) } else { None };
+            let (online, invited, linked) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+            out.list.push(Friend { name, online, invited, linked, world, version, face });
+        }
+        Some(out)
+    }
 }
 
 pub struct Screen {
@@ -53,6 +97,7 @@ enum Hit {
     Action(u8),
     Settings(Section),
     Home,
+    Friends,
     Module(usize),
     Extern(usize),
     Buy(usize),
@@ -75,10 +120,12 @@ const PLAY: Icon = [0x040, 0x060, 0x070, 0x078, 0x07c, 0x078, 0x070, 0x060, 0x04
 const GEAR: Icon = [0x010, 0x0ba, 0x07c, 0x0c6, 0x1c7, 0x0c6, 0x07c, 0x0ba, 0x010];
 const POWER: Icon = [0x010, 0x010, 0x054, 0x092, 0x111, 0x101, 0x082, 0x044, 0x038];
 const BACK: Icon = [0, 0x020, 0x040, 0x080, 0x1ff, 0x080, 0x040, 0x020, 0];
+const PEOPLE: Icon = [0, 0x0c6, 0x1ef, 0x0c6, 0, 0x0ee, 0x1ff, 0x1ff, 0];
 const RETRY: Icon = [0, 0x07a, 0x086, 0x10e, 0x100, 0x101, 0x082, 0x07c, 0];
 
 pub struct Menu {
     pub page: Page,
+    pub friends: Friends,
     /// 0 off, 1 on, 2 Iris not installed
     pub shaders: u8,
     pub owned: u16,
@@ -96,6 +143,7 @@ impl Default for Menu {
     fn default() -> Self {
         Menu {
             page: Page::Title,
+            friends: Friends::default(),
             shaders: 2,
             owned: 0,
             prices: Vec::new(),
@@ -143,6 +191,8 @@ impl Menu {
                 let note = format!("{} mod file(s) changed: see Safety", self.mod_changes.len());
                 out.text(s.w / 2, 8, WARN, true, &note);
             }
+        } else if self.page == Page::Friends {
+            self.friends_page(&s, out);
         } else {
             self.settings(cfg, &s, out);
         }
@@ -188,6 +238,7 @@ impl Menu {
             (&GRID, "Mods", Hit::Settings(Section::Own(Tab::Hud))),
             (&HAT, "Cosmetics", Hit::Settings(Section::Own(Tab::Cosmetics))),
             (&PLAY, "Replay", Hit::Settings(Section::Own(Tab::Replay))),
+            (&PEOPLE, "Friends", Hit::Friends),
             (&GEAR, "Options", Hit::Action(OPEN_OPTIONS)),
             (&POWER, "Quit", Hit::Action(QUIT)),
         ]);
@@ -202,6 +253,74 @@ impl Menu {
         }
         out.text(s.w / 2, s.h - 20, FAINT, true, "Not an official Minecraft product.");
         out.text(s.w / 2, s.h - 10, FAINT, true, "Not approved by or associated with Mojang or Microsoft.");
+    }
+
+    fn chip(&mut self, out: &mut Writer, s: &Screen, x: i32, y: i32, w: i32, label: &str, lit: bool, code: u8) {
+        let hot = self.area(s.mouse, x, y, w, 14, Hit::Action(code));
+        pill(out, x, y, w, 14, if hot { GLASS_HOT } else { GLASS });
+        out.text(x + w / 2, y + 3, if lit { accent() } else if hot { INK } else { MUTED }, true, label);
+    }
+
+    fn friends_page(&mut self, s: &Screen, out: &mut Writer) {
+        let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
+        pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+        icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
+        out.text(s.w / 2, 13, INK, true, "Friends");
+
+        // taken out while drawing so the rows can be read and buttons added
+        let friends = std::mem::take(&mut self.friends);
+        // the third button only exists inside a world
+        let start = s.w / 2 - if s.in_world { 152 } else { 98 };
+        self.chip(out, s, start, 30, 96, "Copy my code", false, COPY_CODE);
+        self.chip(out, s, start + 100, 30, 96, "Paste a code", false, PASTE_CODE);
+        if s.in_world {
+            let label = if friends.open { "Joinable: on" } else { "Joinable: off" };
+            self.chip(out, s, start + 200, 30, 104, label, friends.open, TOGGLE_OPEN);
+        }
+        out.text(s.w / 2, 49, MUTED, true, &friends.note);
+        if friends.list.is_empty() {
+            out.text(s.w / 2, 70, MUTED, true, "Send a friend your code and paste theirs.");
+        }
+
+        let columns = if friends.list.len() > 4 && s.w >= 420 { 2 } else { 1 };
+        let width = ((s.w - 20) / columns - 6).min(230);
+        let left = s.w / 2 - (columns * (width + 6) - 6) / 2;
+        for (i, friend) in friends.list.iter().enumerate() {
+            let x = left + (i as i32 % columns) * (width + 6);
+            let y = 62 + (i as i32 / columns) * 24;
+            if y + 22 > s.h {
+                break;
+            }
+            let n = i as u8;
+            // the head and the world name both join
+            let joinable = friend.online;
+            let hot = joinable && self.area(s.mouse, x, y, width - 62, 22, Hit::Action(JOIN + n));
+            pill(out, x, y, width, 22, if hot { GLASS_HOT } else { GLASS });
+            out.rect(x + 4, y + 9, 4, 4, if friend.online { 0xff4a_d66d } else { 0xff6b_6b6b });
+            match &friend.face {
+                Some(face) => {
+                    for (p, rgb) in face.chunks_exact(3).enumerate() {
+                        let colour = 0xff00_0000 | u32::from(rgb[0]) << 16 | u32::from(rgb[1]) << 8 | u32::from(rgb[2]);
+                        out.rect(x + 12 + (p as i32 % 8) * 2, y + 3 + (p as i32 / 8) * 2, 2, 2, colour);
+                    }
+                }
+                None => out.rect(x + 12, y + 3, 16, 16, 0xff3d_3531),
+            }
+            out.text(x + 32, y + 3, if friend.online { INK } else { MUTED }, false, &friend.name);
+            let room = ((width - 96) / 6).max(0) as usize;
+            let line = if friend.online {
+                format!("{} {}", friend.world, friend.version)
+            } else if friend.linked {
+                "Not joinable".to_string()
+            } else {
+                "Swap codes".to_string()
+            };
+            let line: String = line.chars().take(room).collect();
+            out.text(x + 32, y + 13, if hot { accent() } else { FAINT }, false, &line);
+            self.chip(out, s, x + width - 60, y + 4, 42, "Invite", friend.invited, INVITE + n);
+            self.chip(out, s, x + width - 16, y + 4, 13, "x", false, REMOVE + n);
+        }
+        self.friends = friends;
     }
 
     fn sign_in(&mut self, auth: u8, s: &Screen, out: &mut Writer) {
@@ -229,6 +348,11 @@ impl Menu {
         let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
         icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
+
+        let fx = s.w - 26;
+        let hot = self.area(s.mouse, fx, 8, 18, 18, Hit::Friends);
+        pill(out, fx, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+        icon(out, &PEOPLE, fx + 5, 13, if hot { accent() } else { MUTED });
 
         let tabs = [("HUD", Section::Own(Tab::Hud)), ("Assist", Section::Own(Tab::Assist)), ("Info", Section::Own(Tab::Info)), ("Tweaks", Section::Own(Tab::Tweaks)), ("Safety", Section::Own(Tab::Safety)),
                     ("Cosmetics", Section::Own(Tab::Cosmetics)), ("Replay", Section::Own(Tab::Replay)),
@@ -382,6 +506,10 @@ impl Menu {
             Some(Hit::Settings(s)) => {
                 self.page = Page::Settings;
                 self.section = s;
+                (None, false)
+            }
+            Some(Hit::Friends) => {
+                self.page = Page::Friends;
                 (None, false)
             }
             Some(Hit::Home) if in_world => (Some(CLOSE), false),

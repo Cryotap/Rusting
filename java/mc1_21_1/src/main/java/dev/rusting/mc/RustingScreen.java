@@ -71,7 +71,7 @@ final class RustingScreen extends Screen {
             case Client.ACTION_OPTIONS -> minecraft.setScreen(new OptionsScreen(this, minecraft.options));
             case Client.ACTION_QUIT -> minecraft.stop();
             case Client.ACTION_CLOSE -> onClose();
-            default -> {}
+            default -> Friends.action(minecraft, this, code);
         }
     }
 

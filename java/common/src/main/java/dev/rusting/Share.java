@@ -264,6 +264,27 @@ public final class Share {
         return skins.get(player);
     }
 
+    /** The front of someone's head, hat included, as 8 by 8 RGB. Blocks. */
+    public byte[] face(UUID player) {
+        if (!skins.containsKey(player)) {
+            read(player);
+        }
+        Skin skin = skins.get(player);
+        if (skin == null) {
+            return null;
+        }
+        byte[] face = new byte[8 * 8 * 3];
+        for (int y = 0; y < 8; y++) {
+            for (int x = 0; x < 8; x++) {
+                int under = ((8 + y) * 64 + 8 + x) * 4;
+                int hat = ((8 + y) * 64 + 40 + x) * 4;
+                int from = (skin.rgba()[hat + 3] & 0xff) > 127 ? hat : under;
+                System.arraycopy(skin.rgba(), from, face, (y * 8 + x) * 3, 3);
+            }
+        }
+        return face;
+    }
+
     public Map<UUID, Integer> poll() {
         return found.getAndSet(null);
     }

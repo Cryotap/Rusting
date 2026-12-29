@@ -187,11 +187,50 @@ public final class Client {
     }
 
     public void menu(int width, int height, int mouseX, int mouseY, boolean inWorld, Canvas canvas) {
+        sendFriends();
         // often enough that a purchase shows up while the menu is still open
         refreshShop(30_000);
         bridge.in.putInt(width).putInt(height).putInt(mouseX).putInt(mouseY)
                 .putLong(System.currentTimeMillis()).put((byte) (inWorld ? 1 : 0));
         replay(bridge.send(Bridge.MENU), canvas);
+    }
+
+    private dev.rusting.p2p.Social social;
+
+    /** Starts looking for friends, once the player is known. */
+    public dev.rusting.p2p.Social friends(Path gameDir, UUID player, String name) {
+        if (social == null) {
+            try {
+                Path root = gameDir.toAbsolutePath().getParent();
+                social = new dev.rusting.p2p.Social(root, player, name, share::face);
+                social.start(dev.rusting.p2p.Dht.PUBLIC);
+            } catch (IOException | java.security.GeneralSecurityException e) {
+                return null;
+            }
+        }
+        return social;
+    }
+
+    private void sendFriends() {
+        if (social == null) {
+            return;
+        }
+        var rows = social.rows();
+        flag(social.isOpen());
+        putChat(social.note());
+        bridge.in.put((byte) rows.size());
+        for (var row : rows) {
+            var world = row.world();
+            bridge.putString(row.name());
+            bridge.in.put((byte) ((world != null ? 1 : 0) | (row.invited() ? 2 : 0) | (row.linked() ? 4 : 0)
+                    | (row.face() != null ? 8 : 0)));
+            bridge.putString(world == null ? "" : world.name());
+            bridge.putString(world == null ? "" : world.version());
+            if (row.face() != null) {
+                bridge.in.put(row.face());
+            }
+        }
+        bridge.send(Bridge.FRIENDS);
     }
 
     public void click(int x, int y, boolean inWorld, Canvas canvas) {
@@ -210,7 +249,7 @@ public final class Client {
         } else if (action[0] == ACTION_TOGGLE_SHADERS) {
             Shaders.toggle();
             sendShaders();
-        } else if (action[0] >= ACTION_BUY) {
+        } else if (action[0] >= ACTION_BUY && action[0] < 32) {
             String url = checkout(action[0] - ACTION_BUY);
             if (url != null) {
                 canvas.link(url);

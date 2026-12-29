@@ -44,6 +44,31 @@ public final class P2pTest {
             Presence.announce(dht, ann, ben.publicKey(), null, 1020);
             check(Presence.look(dht, ben, ann.publicKey(), 1021) == null, "closed");
         }
+        // the friends page: swap codes, invite, be seen as joinable
+        var root = java.nio.file.Files.createTempDirectory("social");
+        var annId = java.util.UUID.randomUUID();
+        var benId = java.util.UUID.randomUUID();
+        var a = new dev.rusting.p2p.Social(root.resolve("a"), annId, "Ann", id -> null);
+        var b = new dev.rusting.p2p.Social(root.resolve("b"), benId, "Ben", id -> null);
+        a.add(b.code());
+        b.add(a.code());
+        check(a.add(a.code()).startsWith("That is your own"), "not yourself");
+        check(a.add("rusting-friend:nonsense").startsWith("Copy"), "refuses junk");
+        try (Dht dht = new Dht(entry)) {
+            long now = System.currentTimeMillis() / 1000;
+            a.open(world);
+            a.round(dht, now);
+            b.round(dht, now);
+            check(b.rows().get(0).world() == null, "not invited yet");
+            a.toggleInvite(benId);
+            a.round(dht, now + 1);
+            b.round(dht, now + 1);
+            check(world.equals(b.rows().get(0).world()), "invited friend sees the world");
+            a.open(null);
+            a.round(dht, now + 2);
+            b.round(dht, now + 2);
+            check(b.rows().get(0).world() == null, "closed again");
+        }
         check(Bencode.decode("d1:ai1ee".getBytes()) != null, "decodes");
         for (String bad : new String[] {"", "i1", "99999:a", "d1:a", "llllllllllllllllllee", "i1ei2e"}) {
             check(Bencode.decode(bad.getBytes()) == null, "refuses " + bad);

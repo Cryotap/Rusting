@@ -42,6 +42,7 @@ pub const SKIN: i32 = 17;
 pub const HOST: i32 = 18;
 pub const ADMIT: i32 = 19;
 pub const UNHOST: i32 = 20;
+pub const FRIENDS: i32 = 21;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -349,6 +350,9 @@ impl Client {
                 out.raw(&[&[u8::from(host::admit(root, own, player, authenticated))]]);
             }
             UNHOST => unhost(),
+            FRIENDS => {
+                self.menu.friends = menu::Friends::read(r)?;
+            }
             _ => return None,
         }
         Some(())
