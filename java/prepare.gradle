@@ -42,6 +42,8 @@ def prepare = tasks.register('prepareSources') {
 }
 
 sourceSets.main.java.srcDirs = [out]
+// the look of the game's own menus, the same for every version
+sourceSets.main.resources.srcDir(file('../shared/resources'))
 tasks.named('compileJava') { dependsOn prepare }
 tasks.matching { it.name == 'sourcesJar' }.configureEach { dependsOn prepare }
 

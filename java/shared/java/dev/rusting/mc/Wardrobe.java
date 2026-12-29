@@ -7,6 +7,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.resources.ResourceLocation;
+import org.slf4j.LoggerFactory;
 //#if >=26.1
 //- import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback;
 //#else
@@ -54,6 +55,8 @@ final class Wardrobe {
             if (renderer instanceof PlayerRenderer player) {
             //#endif
                 helper.register(new Layer(player));
+                // in the game log, so a missing cosmetic can be traced
+                LoggerFactory.getLogger("rusting").info("Cosmetic layer added to {}", renderer.getClass().getSimpleName());
             }
         });
     }

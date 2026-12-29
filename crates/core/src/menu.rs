@@ -268,6 +268,10 @@ impl Menu {
             rows.insert(0, (Hit::Theme(next), &theme_label, true, &[]));
         }
 
+        if self.section == Section::Own(Tab::Cosmetics) && s.h >= 200 {
+            out.text(s.w / 2, s.h - 12, FAINT, true, "In a world, press F5 to see your cosmetics on you.");
+        }
+
         let mut y = [36, 36];
         for (hit, name, on, warning) in rows {
             // fill whichever column is shorter so the tall rows spread out

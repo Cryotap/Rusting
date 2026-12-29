@@ -45,8 +45,8 @@ struct App {
     status: Mutex<Status>,
     seen: Mutex<Instant>,
     cancel: AtomicBool,
-    /// an update is in place and the page should close for the new copy
-    restarting: AtomicBool,
+    /// the page should close: the game is up, or an update is about to take over
+    closing: AtomicBool,
 }
 
 /// 256 bits from the operating system, as hex.
@@ -159,9 +159,37 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
             format!("Minecraft is running without {}", skipped.join(", "))
         };
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
+    // a game that dies at once should leave the window there to say so
+    let started = Instant::now();
+    let early = loop {
+        let ended = child.try_wait().map_err(|e| e.to_string())?;
+        if ended.is_some() || started.elapsed() > Duration::from_secs(4) {
+            break ended;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let status = match early {
+        Some(status) => status,
+        None => {
+            app.closing.store(true, Ordering::SeqCst);
+            let status = child.wait().map_err(|e| e.to_string())?;
+            reopen(app);
+            status
+        }
+    };
     app.status().playing = false;
     Ok(if status.success() { "Ready".into() } else { "Minecraft stopped with an error; see logs/launcher.log".into() })
+}
+
+/// Brings the launcher back once the game has been quit.
+fn reopen(app: &App) {
+    app.closing.store(false, Ordering::SeqCst);
+    // the page is handed out once per window, so allow it again
+    app.opened.store(false, Ordering::SeqCst);
+    *app.seen.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    if std::env::var_os("RUSTING_NO_WINDOW").is_none() {
+        open_window(&format!("http://{}/?k={}", app.host, app.open_key));
+    }
 }
 
 fn text(s: &str) -> Json {
@@ -228,7 +256,7 @@ fn self_update(app: &App) -> Result<String, String> {
         .apply(|done, of| app.status().message = format!("Updating Rusting ({done} of {of})"))
         .map_err(|e| format!("Could not update, so this version is still in use: {e}"))?;
     app.status().message = "Updated. Restarting".into();
-    app.restarting.store(true, Ordering::SeqCst);
+    app.closing.store(true, Ordering::SeqCst);
     // the page asks once a second; let it see this and close first
     std::thread::sleep(Duration::from_millis(2500));
     if update::restart(&exe) {
@@ -353,7 +381,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("playing", Json::Bool(s.playing)),
         ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
-        ("restarting", Json::Bool(app.restarting.load(Ordering::SeqCst))),
+        ("closing", Json::Bool(app.closing.load(Ordering::SeqCst))),
         ("mods", Json::Arr(mods)),
         ("cosmetics", Json::Arr(wearable)),
     ])
@@ -610,7 +638,7 @@ pub fn run() -> Result<(), String> {
         status: Mutex::new(Status { message: "Ready".into(), ..Status::default() }),
         seen: Mutex::new(Instant::now()),
         cancel: AtomicBool::new(false),
-        restarting: AtomicBool::new(false),
+        closing: AtomicBool::new(false),
     });
     update::tidy();
     app.job(self_update);

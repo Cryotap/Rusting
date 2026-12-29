@@ -207,11 +207,13 @@ impl Extras {
     fn overlays(&self, on: &[bool], f: &Frame, out: &mut Writer) {
         let v = &f.vitals;
         let (w, h) = (f.width, f.height);
-        if on[m::CROSSHAIR] {
-            let (x, y) = (w / 2, h / 2);
-            for (dx, dy, rw, rh) in [(-6, 0, 4, 1), (3, 0, 4, 1), (0, -6, 1, 4), (0, 3, 1, 4)] {
-                out.rect(x + dx, y + dy, rw, rh, accent());
-            }
+        if on[m::CROSSHAIR] && !f.third_person {
+            // the game centres a 15 pixel sprite, so this sits exactly over its own
+            // crosshair and covers it
+            let (x, y) = ((w - 15) / 2 + 7, (h - 15) / 2 + 7);
+            out.rect(x - 5, y, 11, 1, accent());
+            out.rect(x, y - 5, 1, 5, accent());
+            out.rect(x, y + 1, 1, 5, accent());
         }
         if on[m::VITALS] && v.health > 0.0 {
             if v.health <= 6.0 {

@@ -23,6 +23,8 @@ pub struct Frame {
     pub effects: Vec<(String, i32, u8)>,
     pub local_secs: i32,
     pub vitals: Vitals,
+    /// the camera is behind or in front of the player; filled in by the caller
+    pub third_person: bool,
 }
 
 /// Your own player's condition and pockets.
@@ -70,6 +72,7 @@ pub struct Kit {
 impl Frame {
     pub fn read(r: &mut Reader) -> Option<Frame> {
         let mut f = Frame {
+            third_person: false,
             width: r.i32()?,
             height: r.i32()?,
             now_ms: r.u64()?,

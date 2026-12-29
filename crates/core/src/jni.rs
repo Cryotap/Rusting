@@ -42,6 +42,7 @@ pub const SKIN: i32 = 17;
 pub const SIGNED_IN: u8 = 1;
 
 struct Client {
+    third_person: bool,
     dir: PathBuf,
     cfg: Config,
     hud: Hud,
@@ -79,6 +80,7 @@ static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
 impl Client {
     fn new(dir: PathBuf) -> Client {
         Client {
+            third_person: false,
             cfg: Config::load(&dir),
             plugins: plugin::load_all(&dir.join("rust-mods")),
             watch: ModWatch::start(&dir),
@@ -118,6 +120,7 @@ impl Client {
     fn on_tick(&mut self, r: &mut Reader, out: &mut Writer) -> Option<()> {
         self.tick += 1;
         let third_person = r.u8()? != 0;
+        self.third_person = third_person;
         let count = r.u8()?;
         let mut samples = Vec::new();
         for i in 0..count {
@@ -178,7 +181,8 @@ impl Client {
             AUTH => self.auth = r.u8()?,
             SHADERS => self.menu.shaders = r.u8()?,
             HUD => {
-                let f = Frame::read(r)?;
+                let mut f = Frame::read(r)?;
+                f.third_person = self.third_person;
                 let state = ModState { x: f.pos[0], y: f.pos[1], z: f.pos[2], yaw: f.yaw, fps: f.fps };
                 let mut extra: Vec<String> = self.plugins.iter().filter_map(|p| p.line(&state)).collect();
                 if self.cfg.on[m::COMMANDS] {
@@ -316,6 +320,7 @@ impl Client {
                     u8::from(self.cfg.on[m::NOHURT]),
                     u8::from(self.cfg.on[m::SHARE]),
                     guards,
+                    u8::from(self.cfg.on[m::BORDERLESS]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

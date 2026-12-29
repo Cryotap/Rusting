@@ -94,6 +94,7 @@ public final class Client {
     private long ticks;
     private boolean zoomOn;
     private boolean noHurt;
+    private boolean borderless;
     private float zoom = 1;
     private long zoomAt;
     private final AtomicInteger account = new AtomicInteger(CHECKING);
@@ -276,6 +277,10 @@ public final class Client {
         return zoom;
     }
 
+    public boolean borderless() {
+        return borderless;
+    }
+
     public boolean noHurtShake() {
         return noHurt;
     }
@@ -400,8 +405,8 @@ public final class Client {
 
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
-        if (reply.remaining() < 8) {
-            layered = skin = zoomOn = noHurt = false;
+        if (reply.remaining() < 9) {
+            layered = skin = zoomOn = noHurt = borderless = false;
             guards = 0;
             return;
         }
@@ -411,6 +416,7 @@ public final class Client {
         noHurt = reply.get() != 0;
         sharing = reply.get() != 0;
         guards = reply.get();
+        borderless = reply.get() != 0;
         mask = reply.getShort();
     }
 

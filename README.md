@@ -134,6 +134,13 @@ Under Assist. A guard only cancels a click of your own; sneak to do it anyway.
 * **Commands:** `.help`, `.calc`, `.wp` (waypoints with a beacon), `.timer`,
   `.todo`. They are answered on your machine and never sent to the server.
 
+## In the game
+
+The game starts in a borderless window covering the screen (**Borderless
+fullscreen** under Tweaks turns that off), and the launcher closes while you play
+and returns when you quit. The game's own buttons and menu backgrounds have a
+rust look. To see your cosmetics on yourself, press F5.
+
 ## Updates
 
 The launcher checks the latest release when it opens. If there is a newer one it

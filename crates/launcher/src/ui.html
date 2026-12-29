@@ -72,7 +72,7 @@
 </main>
 <div class="panel" id="mods" hidden></div>
 <div class="panel" id="cosmetics" hidden>
-  <p id="about">Wearing a cosmetic adds a small hidden code to your Minecraft skin so other Rusting players can see it. 'Let Rusting players see mine' turns that off.</p>
+  <p id="about">Wearing a cosmetic adds a small hidden code to your Minecraft skin so other Rusting players can see it. 'Show mine to others' turns that off.</p>
   <div id="wear"></div>
   <canvas id="stage" aria-label="Animated 3D preview. Drag to turn."></canvas>
 </div>
@@ -107,7 +107,7 @@
 
   function render(s) {
     last = s;
-    if (s.restarting) window.close();
+    if (s.closing) window.close();
     $("who").textContent = s.player || (s.signedIn ? "Signed in" : "Sign in with Microsoft to play");
     $("message").textContent = s.message;
     $("play").disabled = s.busy || s.playing;
