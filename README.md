@@ -30,7 +30,7 @@ launcher and whichever mod jars built.
 
 ## The launcher
 
-It opens fullscreen (F11 leaves it). Six colour themes apply to the launcher,
+It opens borderless fullscreen (the ✕ button or Alt+F4 closes it). Six colour themes apply to the launcher,
 the in-game menu and the HUD; in game, change it under Cosmetics.
 
 Players press Sign in, pick their Microsoft (Xbox) account in the browser and

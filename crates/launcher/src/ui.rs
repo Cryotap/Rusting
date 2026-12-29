@@ -552,7 +552,8 @@ pub fn sign_in_window(url: &str, at: Option<(i32, i32)>) -> Option<Child> {
 }
 
 fn open_window(url: &str) {
-    let flags = ["--start-fullscreen", "--start-maximized"];
+    // borderless: no title bar and no browser controls. Edge needs the second flag.
+    let flags = ["--kiosk", "--edge-kiosk-type=fullscreen"];
     let opened = profile::home().ok().and_then(|h| app_window(url, &h.join(".rusting").join("window"), &flags));
     if opened.is_none() {
         open_browser(url);
