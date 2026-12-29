@@ -1,8 +1,9 @@
-//! Replaces the launcher and its jars when a newer release is published.
+//! Replaces the launcher when a newer release is published, and keeps the
+//! mod jars up to date inside each profile.
 //!
 //! A release carries `update.txt`: `build <number>` and then one
-//! `<sha512>  <file>` line for each launcher and jar. Everything is downloaded
-//! and checked before anything on disk is touched.
+//! `<sha512>  <file>` line for each launcher and jar. Everything is checked
+//! against its digest before it replaces anything.
 
 use crate::{net, BUILDS};
 use std::path::{Path, PathBuf};
@@ -24,26 +25,17 @@ const ASSET: &str = if cfg!(windows) {
 
 pub struct Update {
     feed: &'static str,
-    /// name in the release and its digest
-    files: Vec<(String, String)>,
+    digest: String,
 }
 
-/// The files to fetch, if the list describes something newer than `own`.
-/// Only names we ship are accepted, so a list cannot write anywhere else.
-fn newer(list: &str, own: u64) -> Option<Vec<(String, String)>> {
-    let mut lines = list.lines();
-    let build: u64 = lines.next()?.strip_prefix("build ")?.trim().parse().ok()?;
+/// The new launcher's digest, if the list describes something newer than `own`.
+/// Jars are not part of this: they are fetched into a profile when it is played.
+fn newer(list: &str, own: u64) -> Option<String> {
+    let build: u64 = list.lines().next()?.strip_prefix("build ")?.trim().parse().ok()?;
     if build <= own {
         return None;
     }
-    let jars: Vec<String> = BUILDS.iter().map(|v| format!("rusting-{v}.jar")).collect();
-    let files: Vec<(String, String)> = lines
-        .filter_map(|line| line.split_once(char::is_whitespace))
-        .map(|(digest, name)| (name.trim().to_string(), digest.to_string()))
-        .filter(|(name, digest)| (name == ASSET || jars.contains(name)) && digest.len() == 128)
-        .collect();
-    // without a launcher in it the list is incomplete
-    files.iter().any(|(name, _)| name == ASSET).then_some(files)
+    listed(list, ASSET).map(str::to_string)
 }
 
 pub fn check() -> Option<Update> {
@@ -52,7 +44,7 @@ pub fn check() -> Option<Update> {
     }
     let (feed, own) = (FEED?, BUILD?.parse().ok()?);
     let list = net::get(&format!("{feed}update.txt"), &[]).ok()?;
-    newer(&list, own).map(|files| Update { feed, files })
+    newer(&list, own).map(|digest| Update { feed, digest })
 }
 
 /// The digest the list gives for `name`.
@@ -63,12 +55,45 @@ fn listed<'a>(list: &'a str, name: &str) -> Option<&'a str> {
         .map(|(digest, _)| digest)
 }
 
-/// Gets one file from the latest release, for a launcher that arrived without it.
+/// False for a copy built by hand, which uses the jars lying beside it.
+pub fn released() -> bool {
+    FEED.is_some()
+}
+
+fn matches(file: &Path, digest: &str) -> bool {
+    std::fs::read(file).is_ok_and(|bytes| rusting_core::hash::sha512(&bytes).eq_ignore_ascii_case(digest))
+}
+
+/// Makes `to` the release's current copy of `name`, downloading only if it differs.
 pub fn fetch(name: &str, to: &Path) -> Result<(), String> {
     let feed = FEED.ok_or("this copy was not built from a release")?;
     let list = net::get(&format!("{feed}update.txt"), &[])?;
     let digest = listed(&list, name).ok_or("the release does not have it")?;
+    if matches(to, digest) {
+        return Ok(());
+    }
     net::download(&format!("{feed}{name}"), to, digest)
+}
+
+/// Jars that came with a download, or that an older launcher left beside
+/// itself, are kept here for playing offline.
+pub fn store() -> Result<PathBuf, String> {
+    Ok(crate::profile::home()?.join(".rusting").join("jars"))
+}
+
+fn gather(from: &Path, into: &Path) {
+    for version in BUILDS {
+        let name = format!("rusting-{version}.jar");
+        let jar = from.join(&name);
+        if !jar.is_file() || std::fs::create_dir_all(into).is_err() {
+            continue;
+        }
+        let to = into.join(&name);
+        // renaming fails across drives, so copy and remove then
+        if std::fs::rename(&jar, &to).is_err() && std::fs::copy(&jar, &to).is_ok() {
+            let _ = std::fs::remove_file(&jar);
+        }
+    }
 }
 
 /// Where the old launcher waits to be deleted: a running program can be renamed
@@ -77,39 +102,28 @@ fn old(exe: &Path) -> PathBuf {
     exe.with_extension("old")
 }
 
-/// Moves checked downloads from `staging` over the installed files.
-fn swap(staging: &Path, exe: &Path, names: &[&str]) -> std::io::Result<()> {
-    let folder = exe.parent().unwrap_or(Path::new("."));
-    for name in names.iter().filter(|n| **n != ASSET) {
-        std::fs::rename(staging.join(name), folder.join(name))?;
-    }
-    let fresh = staging.join(ASSET);
+/// Puts the checked download where the running launcher is.
+fn swap(fresh: &Path, exe: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o755))?;
+        std::fs::set_permissions(fresh, std::fs::Permissions::from_mode(0o755))?;
     }
     let _ = std::fs::remove_file(old(exe));
     std::fs::rename(exe, old(exe))?;
-    std::fs::rename(&fresh, exe).inspect_err(|_| {
+    std::fs::rename(fresh, exe).inspect_err(|_| {
         let _ = std::fs::rename(old(exe), exe);
     })
 }
 
 impl Update {
-    /// Installs the new files and returns the launcher to start.
-    pub fn apply(&self, mut progress: impl FnMut(usize, usize)) -> Result<PathBuf, String> {
+    /// Installs the new launcher and returns it.
+    pub fn apply(&self) -> Result<PathBuf, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let folder = exe.parent().ok_or("no launcher folder")?;
-        let staging = folder.join(".update");
-        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-        for (i, (name, digest)) in self.files.iter().enumerate() {
-            progress(i + 1, self.files.len());
-            net::download(&format!("{}{name}", self.feed), &staging.join(name), digest)?;
-        }
-        let names: Vec<&str> = self.files.iter().map(|(name, _)| name.as_str()).collect();
-        swap(&staging, &exe, &names).map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_dir_all(&staging);
+        // beside the launcher, so the swap is a rename on one drive
+        let fresh = exe.with_extension("new");
+        net::download(&format!("{}{ASSET}", self.feed), &fresh, &self.digest)?;
+        swap(&fresh, &exe).map_err(|e| e.to_string())?;
         Ok(exe)
     }
 }
@@ -118,10 +132,14 @@ pub fn restart(exe: &Path) -> bool {
     net::quiet(exe).env(DONE, "1").spawn().is_ok()
 }
 
-/// Clears away what the last update left behind.
+/// Clears away what an update left behind, and moves stray jars out of the
+/// folder the launcher was downloaded to.
 pub fn tidy() {
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::fs::remove_file(old(&exe));
+    let Ok(exe) = std::env::current_exe() else { return };
+    let _ = std::fs::remove_file(old(&exe));
+    if let (true, Some(folder), Ok(store)) = (released(), exe.parent(), store()) {
+        let _ = std::fs::remove_dir_all(folder.join(".update"));
+        gather(folder, &store);
     }
 }
 
@@ -130,11 +148,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn takes_only_newer_lists_of_known_files() {
+    fn takes_only_a_newer_launcher() {
         let digest = "a".repeat(128);
         let list = format!("build 12\n{digest}  {ASSET}\n{digest}  rusting-26.4.jar\n{digest}  ../evil\nshort  rusting-1.21.1.jar\n");
-        let files = newer(&list, 11).unwrap();
-        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), [ASSET, "rusting-26.4.jar"]);
+        assert_eq!(newer(&list, 11), Some(digest.clone()));
         assert!(newer(&list, 12).is_none());
         assert_eq!(listed(&list, "rusting-26.4.jar").map(str::len), Some(128));
         assert!(listed(&list, "rusting-1.21.1.jar").is_none());
@@ -143,18 +160,22 @@ mod tests {
     }
 
     #[test]
-    fn swaps_in_the_new_files() {
+    fn swaps_the_launcher_and_moves_stray_jars() {
         let dir = std::env::temp_dir().join(format!("rusting-update-{}", std::process::id()));
-        let staging = dir.join(".update");
-        std::fs::create_dir_all(&staging).unwrap();
-        let exe = dir.join("launcher");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (exe, fresh) = (dir.join("launcher"), dir.join("launcher.new"));
         std::fs::write(&exe, "old").unwrap();
-        std::fs::write(staging.join(ASSET), "new").unwrap();
-        std::fs::write(staging.join("rusting-26.4.jar"), "jar").unwrap();
-        swap(&staging, &exe, &[ASSET, "rusting-26.4.jar"]).unwrap();
+        std::fs::write(&fresh, "new").unwrap();
+        swap(&fresh, &exe).unwrap();
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
-        assert_eq!(std::fs::read_to_string(dir.join("rusting-26.4.jar")).unwrap(), "jar");
         assert_eq!(std::fs::read_to_string(old(&exe)).unwrap(), "old");
+
+        std::fs::write(dir.join("rusting-26.4.jar"), "jar").unwrap();
+        std::fs::write(dir.join("holiday.jar"), "theirs").unwrap();
+        gather(&dir, &dir.join("store"));
+        assert!(!dir.join("rusting-26.4.jar").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("store/rusting-26.4.jar")).unwrap(), "jar");
+        assert!(dir.join("holiday.jar").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -252,8 +252,9 @@ fn self_update(app: &App) -> Result<String, String> {
     let Some(found) = update::check() else {
         return Ok("Ready".into());
     };
+    app.status().message = "Updating Rusting".into();
     let exe = found
-        .apply(|done, of| app.status().message = format!("Updating Rusting ({done} of {of})"))
+        .apply()
         .map_err(|e| format!("Could not update, so this version is still in use: {e}"))?;
     app.status().message = "Updated. Restarting".into();
     app.closing.store(true, Ordering::SeqCst);

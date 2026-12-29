@@ -38,30 +38,33 @@ fn instance(mc: &str) -> Result<PathBuf, String> {
     Ok(profile::home()?.join(".rusting").join(mc))
 }
 
-/// The jar is shipped next to the launcher, one per supported game version, and
-/// fetched from the release when someone has only the launcher itself, as
-/// happens when it is run from inside the zip. False when neither works.
+/// Puts this version's jar in the profile's mod folder. A released launcher
+/// downloads it from the release; offline it uses the copy already there, or one
+/// that came with the download. False when there is none.
 fn client_jar(mc: &str, into: &Path) -> Result<bool, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let name = format!("rusting-{mc}.jar");
-    let source = exe.parent().map(|p| p.join(&name)).filter(|p| p.is_file());
     let mods = into.join("mods");
     std::fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
-    match source {
-        Some(src) => std::fs::copy(src, mods.join(name)).map(|_| true).map_err(|e| e.to_string()),
-        None => {
-            let kept = mods.join(&name);
-            match update::fetch(&name, &kept) {
-                Ok(()) => return Ok(true),
-                // offline, but it was fetched before
-                Err(_) if kept.is_file() => return Ok(true),
-                Err(e) => println!("note: could not download {name}: {e}"),
-            }
-            println!("note: no {name} next to the launcher, so this profile gets the mods");
-            println!("      without the Rusting menu, HUD and cosmetics.");
-            Ok(false)
+    let kept = mods.join(&name);
+    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(&name)));
+    let spare = if update::released() {
+        match update::fetch(&name, &kept) {
+            Ok(()) => return Ok(true),
+            Err(_) if kept.is_file() => return Ok(true),
+            Err(e) => println!("note: could not download {name}: {e}"),
         }
+        update::store()?.join(&name)
+    } else {
+        beside.unwrap_or_default()
+    };
+    if spare.is_file() {
+        std::fs::copy(spare, &kept).map_err(|e| e.to_string())?;
     }
+    if !kept.is_file() {
+        println!("note: no {name}, so this profile gets the mods");
+        println!("      without the Rusting menu, HUD and cosmetics.");
+    }
+    Ok(kept.is_file())
 }
 
 fn set(mc: &str, slug: &str, on: bool) -> Result<(), String> {
