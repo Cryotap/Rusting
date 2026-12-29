@@ -38,8 +38,9 @@ fn instance(mc: &str) -> Result<PathBuf, String> {
     Ok(profile::home()?.join(".rusting").join(mc))
 }
 
-/// The jar is shipped next to the launcher, one per supported game version.
-/// False when this download does not include a jar for that version.
+/// The jar is shipped next to the launcher, one per supported game version, and
+/// fetched from the release when someone has only the launcher itself, as
+/// happens when it is run from inside the zip. False when neither works.
 fn client_jar(mc: &str, into: &Path) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let name = format!("rusting-{mc}.jar");
@@ -49,6 +50,13 @@ fn client_jar(mc: &str, into: &Path) -> Result<bool, String> {
     match source {
         Some(src) => std::fs::copy(src, mods.join(name)).map(|_| true).map_err(|e| e.to_string()),
         None => {
+            let kept = mods.join(&name);
+            match update::fetch(&name, &kept) {
+                Ok(()) => return Ok(true),
+                // offline, but it was fetched before
+                Err(_) if kept.is_file() => return Ok(true),
+                Err(e) => println!("note: could not download {name}: {e}"),
+            }
             println!("note: no {name} next to the launcher, so this profile gets the mods");
             println!("      without the Rusting menu, HUD and cosmetics.");
             Ok(false)

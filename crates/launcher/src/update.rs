@@ -55,6 +55,22 @@ pub fn check() -> Option<Update> {
     newer(&list, own).map(|files| Update { feed, files })
 }
 
+/// The digest the list gives for `name`.
+fn digest<'a>(list: &'a str, name: &str) -> Option<&'a str> {
+    list.lines()
+        .filter_map(|line| line.split_once(char::is_whitespace))
+        .find(|(digest, file)| file.trim() == name && digest.len() == 128)
+        .map(|(digest, _)| digest)
+}
+
+/// Gets one file from the latest release, for a launcher that arrived without it.
+pub fn fetch(name: &str, to: &Path) -> Result<(), String> {
+    let feed = FEED.ok_or("this copy was not built from a release")?;
+    let list = net::get(&format!("{feed}update.txt"), &[])?;
+    let digest = digest(&list, name).ok_or("the release does not have it")?;
+    net::download(&format!("{feed}{name}"), to, digest)
+}
+
 /// Where the old launcher waits to be deleted: a running program can be renamed
 /// but not overwritten.
 fn old(exe: &Path) -> PathBuf {
@@ -120,6 +136,8 @@ mod tests {
         let files = newer(&list, 11).unwrap();
         assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), [ASSET, "rusting-26.4.jar"]);
         assert!(newer(&list, 12).is_none());
+        assert_eq!(digest(&list, "rusting-26.4.jar").map(str::len), Some(128));
+        assert!(digest(&list, "rusting-1.21.1.jar").is_none());
         assert!(newer(&format!("build 99\n{digest}  rusting-26.4.jar\n"), 1).is_none());
         assert!(newer("<html>not found</html>", 1).is_none());
     }

@@ -143,7 +143,7 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
     cfg.theme = shared.theme;
     cfg.save().map_err(|e| e.to_string())?;
     if !crate::client_jar(mc, &dir)? {
-        return Err(format!("This download has no Rusting mod for {mc}; get the latest release"));
+        return Err(format!("Could not get the Rusting mod for {mc}. Check your internet and try again."));
     }
     let skipped = mods::sync(&dir, mc)?;
     let ready = game::install(mc, &root, &mut say)?;
