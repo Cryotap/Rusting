@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# every run fills the same draft release, so two at once would mix their files
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   # builds are gathered in a draft and only replace the public release at the end
   RELEASE_TAG: staging-${{ github.ref_name }}
