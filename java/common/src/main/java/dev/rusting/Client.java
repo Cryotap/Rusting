@@ -265,6 +265,12 @@ public final class Client {
         bridge.send(Bridge.OPEN);
     }
 
+    public void openFriends() {
+        sendShaders();
+        bridge.in.put((byte) 2);
+        bridge.send(Bridge.OPEN);
+    }
+
     private void sendShaders() {
         bridge.in.put((byte) Shaders.state());
         bridge.send(Bridge.SHADERS);

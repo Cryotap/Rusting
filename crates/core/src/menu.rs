@@ -294,7 +294,7 @@ impl Menu {
             let n = i as u8;
             // the head and the world name both join
             let joinable = friend.online;
-            let hot = joinable && self.area(s.mouse, x, y, width - 62, 22, Hit::Action(JOIN + n));
+            let hot = joinable && self.area(s.mouse, x, y, width - 18, 22, Hit::Action(JOIN + n));
             pill(out, x, y, width, 22, if hot { GLASS_HOT } else { GLASS });
             out.rect(x + 4, y + 9, 4, 4, if friend.online { 0xff4a_d66d } else { 0xff6b_6b6b });
             match &friend.face {
@@ -307,7 +307,7 @@ impl Menu {
                 None => out.rect(x + 12, y + 3, 16, 16, 0xff3d_3531),
             }
             out.text(x + 32, y + 3, if friend.online { INK } else { MUTED }, false, &friend.name);
-            let room = ((width - 96) / 6).max(0) as usize;
+            let room = ((width - if s.in_world { 96 } else { 52 }) / 6).max(0) as usize;
             let line = if friend.online {
                 format!("{} {}", friend.world, friend.version)
             } else if friend.linked {
@@ -317,7 +317,10 @@ impl Menu {
             };
             let line: String = line.chars().take(room).collect();
             out.text(x + 32, y + 13, if hot { accent() } else { FAINT }, false, &line);
-            self.chip(out, s, x + width - 60, y + 4, 42, "Invite", friend.invited, INVITE + n);
+            // there is nothing to invite anyone to outside a world
+            if s.in_world {
+                self.chip(out, s, x + width - 60, y + 4, 42, "Invite", friend.invited, INVITE + n);
+            }
             self.chip(out, s, x + width - 16, y + 4, 13, "x", false, REMOVE + n);
         }
         self.friends = friends;

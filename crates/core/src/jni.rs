@@ -222,7 +222,13 @@ impl Client {
                     out.action(a);
                 }
             }
-            OPEN => self.menu.page = if r.u8()? == 0 { Page::Title } else { Page::Settings },
+            OPEN => {
+                self.menu.page = match r.u8()? {
+                    0 => Page::Title,
+                    1 => Page::Settings,
+                    _ => Page::Friends,
+                }
+            }
             PEERS => {
                 self.peers.clear();
                 for _ in 0..r.u8()? {
