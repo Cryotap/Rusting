@@ -378,7 +378,7 @@ impl Client {
         let started = CLOSINGS.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             let Some(router) = host::Router::find() else {
-                return answer("Your router has no UPnP.", String::new());
+                return answer("No UPnP reply from your router. Turn off any VPN.", String::new());
             };
             match router.open(port) {
                 Ok(_) if CLOSINGS.load(Ordering::SeqCst) != started => router.close(port),

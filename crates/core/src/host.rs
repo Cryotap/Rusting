@@ -109,6 +109,13 @@ fn public(ip: Ipv4Addr) -> bool {
     !(shared || ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast())
 }
 
+const SEARCHES: [&str; 4] = [
+    "device:InternetGatewayDevice:1",
+    "device:InternetGatewayDevice:2",
+    "service:WANIPConnection:1",
+    "service:WANPPPConnection:1",
+];
+
 /// The home router's port forwarding, spoken to over UPnP.
 pub struct Router {
     address: SocketAddr,
@@ -125,7 +132,8 @@ fn location(reply: &str, from: Ipv4Addr) -> Option<(SocketAddr, String)> {
     })?;
     let rest = url.strip_prefix("http://")?;
     let (host, path) = rest.split_once('/')?;
-    let address: SocketAddr = host.parse().ok()?;
+    // the port is left out when it is the usual one
+    let address: SocketAddr = host.parse().or_else(|_| host.parse().map(|ip| SocketAddr::new(ip, 80))).ok()?;
     let safe = address.ip() == IpAddr::V4(from) && from.is_private() && !path.contains(char::is_whitespace);
     safe.then(|| (address, format!("/{path}")))
 }
@@ -168,14 +176,29 @@ fn exchange(address: SocketAddr, request: &str) -> Option<String> {
 
 impl Router {
     pub fn find() -> Option<Router> {
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+        // searching from the home network's own address keeps the question off
+        // virtual adapters, which Windows may otherwise choose
+        let socket = UdpSocket::bind((local_address()?, 0)).ok()?;
         socket.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-        let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n\
-                      ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n";
-        socket.send_to(search.as_bytes(), (Ipv4Addr::new(239, 255, 255, 250), 1900)).ok()?;
+        // routers differ in which of these they answer to, and UDP can lose one
+        let search = || {
+            for kind in SEARCHES {
+                let ask = format!(
+                    "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n\
+                     ST: urn:schemas-upnp-org:{kind}\r\n\r\n"
+                );
+                let _ = socket.send_to(ask.as_bytes(), (Ipv4Addr::new(239, 255, 255, 250), 1900));
+            }
+        };
+        search();
+        let mut again = Some(Instant::now() + Duration::from_secs(1));
         let until = Instant::now() + Duration::from_secs(3);
         let mut buffer = [0u8; 2048];
         while Instant::now() < until {
+            if again.is_some_and(|at| Instant::now() >= at) {
+                again = None;
+                search();
+            }
             let Ok((read, SocketAddr::V4(from))) = socket.recv_from(&mut buffer) else { continue };
             let Some((address, path)) = location(&String::from_utf8_lossy(&buffer[..read]), *from.ip()) else { continue };
             let get = format!("GET {path} HTTP/1.0\r\nHost: {address}\r\n\r\n");
@@ -276,6 +299,8 @@ mod tests {
         let router = Ipv4Addr::new(192, 168, 1, 1);
         assert_eq!(location(reply, router), Some(("192.168.1.1:5000".parse().unwrap(), "/root.xml".into())));
         assert!(location(reply, Ipv4Addr::new(192, 168, 1, 66)).is_none());
+        let plain = "HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1/d.xml\r\n\r\n";
+        assert_eq!(location(plain, router), Some(("192.168.1.1:80".parse().unwrap(), "/d.xml".into())));
         let xml = "<service><serviceType>urn:x:service:WANIPConnection:1</serviceType>\
                    <controlURL>http://8.8.8.8/ctl</controlURL></service>";
         assert_eq!(service(xml), Some(("urn:x:service:WANIPConnection:1".into(), "/ctl".into())));
