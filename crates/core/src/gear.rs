@@ -2,6 +2,7 @@
 //! it, the crosshair, how the readouts are written, and the damage indicator.
 
 use crate::hud::Frame;
+use std::collections::HashMap;
 use crate::theme::accent;
 use crate::wire::Writer;
 
@@ -142,14 +143,51 @@ pub fn mirror(out: &mut Writer, f: &Frame, picks: &Choices) {
     }
 }
 
-/// What you are looking at, and the hits landing on it and on you.
+/// A living thing in view: where the top of it is, and how it is doing.
+pub struct Mob {
+    pub id: i32,
+    pub at: [f64; 3],
+    pub health: f32,
+    pub most: f32,
+}
+
+/// Where the game is being looked at from; angles and field of view in degrees.
+#[derive(Default)]
+pub struct View {
+    pub at: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub fov: f32,
+}
+
+impl View {
+    /// The point on a screen of this size where `p` shows, and how far ahead it
+    /// is; nothing when it is behind.
+    pub fn project(&self, p: [f64; 3], width: i32, height: i32) -> Option<(i32, i32, f64)> {
+        let (sy, cy) = f64::from(self.yaw).to_radians().sin_cos();
+        let (sp, cp) = f64::from(self.pitch).to_radians().sin_cos();
+        let d = [p[0] - self.at[0], p[1] - self.at[1], p[2] - self.at[2]];
+        let ahead = [-sy * cp, -sp, cy * cp];
+        let right = [-cy, 0.0, -sy];
+        let up = [-right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1]];
+        let along = |axis: [f64; 3]| d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+        let depth = along(ahead);
+        if depth < 0.2 || self.fov < 1.0 {
+            return None;
+        }
+        let focal = f64::from(height) / 2.0 / (f64::from(self.fov).to_radians() / 2.0).tan();
+        let x = f64::from(width) / 2.0 + along(right) / depth * focal;
+        let y = f64::from(height) / 2.0 - along(up) / depth * focal;
+        Some((x.round() as i32, y.round() as i32, depth))
+    }
+}
+
+/// Health over the heads of what is in view, and the hits landing on them and you.
 #[derive(Default)]
 pub struct Damage {
-    name: String,
-    health: f32,
+    /// health last seen, and the last hit as amount and time
+    seen: HashMap<i32, (f32, Option<(f32, u64)>)>,
     own: Option<f32>,
-    /// amount, when
-    dealt: Option<(f32, u64)>,
     taken: Option<(f32, u64)>,
 }
 
@@ -157,35 +195,62 @@ const SHOWN_MS: u64 = 900;
 
 impl Damage {
     pub fn draw(&mut self, out: &mut Writer, f: &Frame) {
-        let (x, y) = (f.width / 2, f.height / 2);
+        let now = f.now_ms;
+        let age = |hit: Option<(f32, u64)>| {
+            hit.map(|(n, at)| (n, now.saturating_sub(at))).filter(|&(_, age)| age < SHOWN_MS)
+        };
         let health = f.vitals.health;
         if let Some(before) = self.own.filter(|&b| b - health > 0.05) {
-            self.taken = Some((before - health, f.now_ms));
+            self.taken = Some((before - health, now));
         }
         self.own = Some(health);
 
-        match &f.target {
-            Some((name, hp, max)) => {
-                if *name == self.name && self.health - hp > 0.05 {
-                    self.dealt = Some((self.health - hp, f.now_ms));
-                }
-                self.name.clone_from(name);
-                self.health = *hp;
-                let share = f64::from(hp / max.max(1.0)).clamp(0.0, 1.0);
-                out.text(x, y + 14, 0xffee_e6de, true, &format!("{name}  {:.0}/{:.0}", hp.ceil(), max));
-                out.rect(x - 30, y + 24, 60, 3, 0xa000_0000);
-                out.rect(x - 30, y + 24, (share * 60.0).ceil() as i32, 3, 0xffff_5555);
+        for mob in &f.mobs {
+            let entry = self.seen.entry(mob.id).or_insert((mob.health, None));
+            if entry.0 - mob.health > 0.05 {
+                entry.1 = Some((entry.0 - mob.health, now));
             }
-            None => self.name.clear(),
+            entry.0 = mob.health;
+            let hit = age(entry.1);
+            let Some((x, y, _)) = f.view.project(mob.at, f.width, f.height) else { continue };
+            if x < 0 || x > f.width || y < 0 || y > f.height {
+                continue;
+            }
+            let share = f64::from(mob.health / mob.most.max(1.0)).clamp(0.0, 1.0);
+            let colour = if share > 0.5 { 0xff55_ff55 } else if share > 0.2 { 0xffff_ff55 } else { 0xffff_5555 };
+            out.rect(x - 16, y - 4, 32, 4, 0xc000_0000);
+            out.rect(x - 15, y - 3, (share * 30.0).ceil() as i32, 2, colour);
+            out.text(x, y - 14, 0xffff_ffff, true, &format!("{:.0}/{:.0}", mob.health.ceil(), mob.most));
+            if let Some((amount, age)) = hit {
+                out.text(x + 22, y - 14 - (age / 60) as i32, 0xffff_aa33, true, &format!("-{amount:.1}"));
+            }
         }
-        let age = |hit: Option<(f32, u64)>| {
-            hit.map(|(n, at)| (n, f.now_ms.saturating_sub(at))).filter(|&(_, age)| age < SHOWN_MS)
-        };
-        if let Some((amount, age)) = age(self.dealt) {
-            out.text(x + 18, y - 12 - (age / 90) as i32, 0xffff_ff55, true, &format!("{amount:.1}"));
-        }
+        self.seen.retain(|id, _| f.mobs.iter().any(|m| m.id == *id));
+
         if let Some((amount, age)) = age(self.taken) {
+            let (x, y) = (f.width / 2, f.height / 2);
             out.text(x - 18, y - 12 - (age / 90) as i32, 0xffff_5555, true, &format!("-{amount:.1}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::View;
+
+    #[test]
+    fn projects_into_the_screen() {
+        // looking south from the origin
+        let view = View { at: [0.0; 3], yaw: 0.0, pitch: 0.0, fov: 90.0 };
+        let (x, y, depth) = view.project([0.0, 0.0, 10.0], 400, 200).unwrap();
+        assert_eq!((x, y), (200, 100));
+        assert!((depth - 10.0).abs() < 1e-9);
+        // west is on the right hand, up is up
+        let (x, y, _) = view.project([-1.0, 1.0, 10.0], 400, 200).unwrap();
+        assert!(x > 200 && y < 100);
+        assert!(view.project([0.0, 0.0, -10.0], 400, 200).is_none());
+        // looking down, a point level with the eye rises on screen
+        let down = View { pitch: 30.0, ..view };
+        assert!(down.project([0.0, 0.0, 10.0], 400, 200).unwrap().1 < 100);
     }
 }

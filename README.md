@@ -92,7 +92,7 @@ installed until both are off.
   stopwatch (K), real clock.
 * **Assist:** danger alerts, tool break alert.
 * **Tweaks:** custom crosshair (shape, colour, size), auto sprint, Auto GG, a search box in inventories and chests (looks inside shulkers).
-* **HUD extras:** a live model of your player with your durability under it, a terrain minimap and a damage indicator (both off on shared servers), and a choice of text colour and style.
+* **HUD extras:** a live model of your player with your durability under it, a terrain minimap, health and damage numbers over mobs (both off on shared servers), and a choice of text colour and style.
 * **Cosmetics:** orbiting shards, ember aura, iron horns, fireflies, clockwork
   tail.
 * **Ready Check:** entering the Nether or End shows what you forgot.

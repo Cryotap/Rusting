@@ -112,8 +112,13 @@ public final class Client {
         return client;
     }
 
-    private String targetName = "";
-    private float targetHealth, targetMost;
+    private final ByteBuffer hudReply = ByteBuffer.allocate(1024 * 1024).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private static final int MOST_MOBS = 32;
+    private final ByteBuffer mobs = ByteBuffer.allocate(MOST_MOBS * 36).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private final double[] eye = new double[3];
+    private float eyeYaw, eyePitch, eyeFov;
+    private int mobCount;
+    private boolean damage;
     private boolean autoSprint, ownCrosshair, goodGame, search, minimap;
 
     /** Whether containers get a search box. */
@@ -133,11 +138,29 @@ public final class Client {
         bridge.send(Bridge.MAP);
     }
 
-    /** The living thing under the crosshair, or an empty name. */
-    public void target(String name, float health, float most) {
-        targetName = name;
-        targetHealth = health;
-        targetMost = most;
+    /** Whether health is wanted over the heads of living things. */
+    public boolean damage() {
+        return damage;
+    }
+
+    /** Where this frame is seen from; also forgets the last frame's living things. */
+    public void view(double x, double y, double z, float yaw, float pitch, float fov) {
+        eye[0] = x;
+        eye[1] = y;
+        eye[2] = z;
+        eyeYaw = yaw;
+        eyePitch = pitch;
+        eyeFov = fov;
+        mobCount = 0;
+        mobs.clear();
+    }
+
+    /** A living thing in sight, placed just above its head. */
+    public void mob(int id, double x, double y, double z, float health, float most) {
+        if (mobCount < MOST_MOBS) {
+            mobCount++;
+            mobs.putInt(id).putDouble(x).putDouble(y).putDouble(z).putFloat(health).putFloat(most);
+        }
     }
 
     public boolean autoSprint() {
@@ -184,10 +207,14 @@ public final class Client {
         flag(k.offhandTotem());
         in.putInt(k.usedMb()).putInt(k.maxMb());
         bridge.putString(k.biome());
-        // what is aimed at, when it is alive; an empty name otherwise
-        bridge.putString(targetName);
-        in.putFloat(targetHealth).putFloat(targetMost);
-        replay(bridge.send(Bridge.HUD), canvas);
+        in.putDouble(eye[0]).putDouble(eye[1]).putDouble(eye[2]).putFloat(eyeYaw).putFloat(eyePitch).putFloat(eyeFov);
+        in.put((byte) mobCount).put(mobs.array(), 0, mobs.position());
+        // drawing the live model draws cosmetics, which calls back into Rust and
+        // reuses the reply buffer, so the list of things to draw is copied first
+        ByteBuffer reply = bridge.send(Bridge.HUD);
+        hudReply.clear();
+        hudReply.put(reply).flip();
+        replay(hudReply, canvas);
         if (flashTicks > 0) {
             canvas.text(h.width() / 2, h.height() / 2 + 14, 0xffd9a441, true, flash);
         }
@@ -548,7 +575,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = false;
             guards = 0;
             return;
         }
@@ -563,6 +590,7 @@ public final class Client {
         ownCrosshair = reply.get() != 0;
         search = reply.get() != 0;
         minimap = reply.get() != 0;
+        damage = reply.get() != 0;
         mask = reply.getShort();
     }
 

@@ -27,8 +27,9 @@ pub struct Frame {
     pub vitals: Vitals,
     /// the camera is behind or in front of the player; filled in by the caller
     pub third_person: bool,
-    /// name, health and most health of whatever living thing is aimed at
-    pub target: Option<(String, f32, f32)>,
+    pub view: gear::View,
+    /// living things in sight, for the health over their heads
+    pub mobs: Vec<gear::Mob>,
 }
 
 /// Your own player's condition and pockets.
@@ -77,7 +78,8 @@ impl Frame {
     pub fn read(r: &mut Reader) -> Option<Frame> {
         let mut f = Frame {
             third_person: false,
-            target: None,
+            view: gear::View::default(),
+            mobs: Vec::new(),
             width: r.i32()?,
             height: r.i32()?,
             now_ms: r.u64()?,
@@ -134,9 +136,12 @@ impl Frame {
                 biome: r.str()?.to_string(),
             },
         };
-        let name = r.str()?.to_string();
-        let (health, most) = (r.f32()?, r.f32()?);
-        f.target = (!name.is_empty()).then_some((name, health, most));
+        f.view = gear::View { at: [r.f64()?, r.f64()?, r.f64()?], yaw: r.f32()?, pitch: r.f32()?, fov: r.f32()? };
+        for _ in 0..r.u8()? {
+            let id = r.i32()?;
+            let at = [r.f64()?, r.f64()?, r.f64()?];
+            f.mobs.push(gear::Mob { id, at, health: r.f32()?, most: r.f32()? });
+        }
         Some(f)
     }
 }
