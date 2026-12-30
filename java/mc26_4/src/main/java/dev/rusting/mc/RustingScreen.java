@@ -102,6 +102,18 @@ final class RustingScreen extends Screen {
         return true;
     }
 
+    @Override
+    public boolean mouseScrolled(double x, double y, double across, double down) {
+        RustingMod.client.scroll((int) Math.signum(down));
+        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        RustingMod.client.drag((int) event.x(), (int) event.y());
+        return super.mouseDragged(event, dx, dy);
+    }
+
     private void open(String url) {
         try {
             ConfirmLinkScreen.confirmLinkNow(this, URI.create(url));

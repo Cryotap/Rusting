@@ -20,6 +20,13 @@ pub struct Module {
     pub warning: &'static [&'static str],
 }
 
+impl Module {
+    /// Forbidden somewhere, so it never runs while others share the world.
+    pub fn bannable(&self) -> bool {
+        !self.warning.is_empty()
+    }
+}
+
 macro_rules! modules {
     ($($konst:ident = $id:literal, $name:literal, $tab:ident, $on:literal, $warn:expr;)*) => {
         pub const ALL: &[Module] = &[

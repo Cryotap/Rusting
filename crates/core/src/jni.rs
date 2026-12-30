@@ -44,6 +44,8 @@ pub const ADMIT: i32 = 19;
 pub const UNHOST: i32 = 20;
 pub const FRIENDS: i32 = 21;
 pub const MESSAGES: i32 = 22;
+pub const SHARED: i32 = 23;
+pub const SCROLL: i32 = 24;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -121,7 +123,7 @@ impl Client {
 
     /// What you have switched on and are allowed to wear.
     fn worn(&self) -> u16 {
-        cosmetics::mask(&self.cfg.on) & (cosmetics::FREE | self.owned)
+        cosmetics::mask(&self.cfg.live) & (cosmetics::FREE | self.owned)
     }
 
     fn on_tick(&mut self, r: &mut Reader, out: &mut Writer) -> Option<()> {
@@ -144,7 +146,7 @@ impl Client {
             cosmetics::emit(worn, pos, yaw, self.tick, out);
         }
 
-        if let Some([x, _, z]) = self.tools.target().filter(|_| self.cfg.on[m::COMMANDS] && self.tick % 6 == 0) {
+        if let Some([x, _, z]) = self.tools.target().filter(|_| self.cfg.live[m::COMMANDS] && self.tick % 6 == 0) {
             if let Some(me) = samples.first() {
                 for step in 0..24 {
                     out.particle([x, me.pos[1] - 4.0 + f64::from(step), z], 0x6fe0ff, 1.6);
@@ -152,13 +154,13 @@ impl Client {
             }
         }
 
-        if self.cfg.on[m::RECORD] {
+        if self.cfg.live[m::RECORD] {
             self.recorder.get_or_insert_with(Recorder::default).push(&samples);
         } else {
             self.finish_recording();
         }
 
-        if self.cfg.on[m::PLAYBACK] {
+        if self.cfg.live[m::PLAYBACK] {
             if self.ghost.is_none() {
                 self.ghost = Some(replay::load(&self.dir.join("replays/latest.rrp")).unwrap_or_default());
                 self.ghost_at = 0;
@@ -192,11 +194,11 @@ impl Client {
                 f.third_person = self.third_person;
                 let state = ModState { x: f.pos[0], y: f.pos[1], z: f.pos[2], yaw: f.yaw, fps: f.fps };
                 let mut extra: Vec<String> = self.plugins.iter().filter_map(|p| p.line(&state)).collect();
-                if self.cfg.on[m::COMMANDS] {
+                if self.cfg.live[m::COMMANDS] {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
                     extra.extend(self.tools.lines(f.pos, f.yaw, now));
                 }
-                self.hud.draw(&self.cfg.on, &f, &extra, out);
+                self.hud.draw(&self.cfg.live, &f, &extra, out);
             }
             TICK => self.on_tick(r, out)?,
             MENU => {
@@ -267,17 +269,17 @@ impl Client {
                     gliding: r.u8()? != 0,
                     riding: r.u8()? != 0,
                 };
-                let w = self.behave.settings(&self.cfg.on, &now);
+                let w = self.behave.settings(&self.cfg.live, &now);
                 out.raw(&[&w.fps_cap.to_le_bytes()]);
                 let flags = [w.shorter_view, w.fewer_particles, w.no_clouds, w.mute_all, w.mute_weather, w.mute_music, w.third_person];
                 out.raw(&[&flags.map(u8::from)]);
             }
             CHAT_IN => {
                 let (key, line, me) = (r.str()?, r.str()?, r.str()?);
-                let (hide, ping) = self.behave.incoming(&self.cfg.on, &self.cfg.blocked_words, key, line, me);
+                let (hide, ping) = self.behave.incoming(&self.cfg.live, &self.cfg.blocked_words, key, line, me);
                 out.raw(&[&[u8::from(hide), u8::from(ping)]]);
                 let clicks = r.str()?;
-                let on = &self.cfg.on;
+                let on = &self.cfg.live;
                 let warning = if hide {
                     None
                 } else if let Some(action) = shield::hidden_action(clicks).filter(|_| on[m::CLICKWARN]) {
@@ -300,13 +302,13 @@ impl Client {
                 let ms = r.u64()?;
                 // commands arrive without their slash
                 let full = if command { format!("/{text}") } else { text.to_string() };
-                let reply = (!command && self.cfg.on[m::COMMANDS])
+                let reply = (!command && self.cfg.live[m::COMMANDS])
                     .then(|| self.tools.run(text, pos, ms, &self.dir))
                     .flatten()
                     .unwrap_or_default();
                 // something we answer ourselves is never sent, so it needs no guarding
-                let held = if reply.is_empty() { self.behave.guard(&self.cfg.on, &full, pos, in_world, ms) } else { None };
-                let expand = !command && self.cfg.on[m::SHORTHAND];
+                let held = if reply.is_empty() { self.behave.guard(&self.cfg.live, &full, pos, in_world, ms) } else { None };
+                let expand = !command && self.cfg.live[m::SHORTHAND];
                 let sent = if expand { behave::expand(text) } else { text.to_string() };
                 for part in [held.unwrap_or(""), sent.as_str(), reply.as_str()] {
                     out.raw(&[&(part.len() as u16).to_le_bytes(), part.as_bytes()]);
@@ -326,15 +328,15 @@ impl Client {
                 let guards = [m::TOOLSAVER, m::PETGUARD, m::VILLAGERGUARD, m::CROPGUARD, m::CHESTGUARD]
                     .iter()
                     .enumerate()
-                    .fold(0u8, |bits, (i, &id)| bits | u8::from(self.cfg.on[id]) << i);
+                    .fold(0u8, |bits, (i, &id)| bits | u8::from(self.cfg.live[id]) << i);
                 out.raw(&[&[
-                    u8::from(self.cfg.on[m::LAYERS]),
-                    u8::from(self.cfg.on[m::SKIN]),
-                    u8::from(self.cfg.on[m::ZOOM]),
-                    u8::from(self.cfg.on[m::NOHURT]),
-                    u8::from(self.cfg.on[m::SHARE]),
+                    u8::from(self.cfg.live[m::LAYERS]),
+                    u8::from(self.cfg.live[m::SKIN]),
+                    u8::from(self.cfg.live[m::ZOOM]),
+                    u8::from(self.cfg.live[m::NOHURT]),
+                    u8::from(self.cfg.live[m::SHARE]),
                     guards,
-                    u8::from(self.cfg.on[m::BORDERLESS]),
+                    u8::from(self.cfg.live[m::BORDERLESS]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }
@@ -358,6 +360,15 @@ impl Client {
                 out.raw(&[&[u8::from(host::admit(root, own, player, authenticated))]]);
             }
             UNHOST => unhost(),
+            SHARED => self.cfg.lock(r.u8()? != 0),
+            SCROLL => {
+                if r.u8()? == 0 {
+                    self.menu.wheel(r.i32()?);
+                } else {
+                    let (x, y) = (r.i32()?, r.i32()?);
+                    self.menu.drag(x, y);
+                }
+            }
             MESSAGES => {
                 self.menu.chat = crate::chat::Chat::read(r)?;
                 // Java marks things read only while the page is up

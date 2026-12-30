@@ -7,7 +7,12 @@ use std::path::{Path, PathBuf};
 
 pub struct Config {
     path: PathBuf,
+    /// what the player has chosen
     pub on: Vec<bool>,
+    /// what is actually running: the choices, less anything barred here
+    pub live: Vec<bool>,
+    /// other people share the world, so nothing that could get you banned runs
+    locked: bool,
     pub mods: BTreeMap<String, bool>,
     /// index into `theme::ALL`
     pub theme: usize,
@@ -27,9 +32,12 @@ impl Config {
         };
         let theme = theme::index_of(saved.as_ref().and_then(|j| j.get("theme")?.str()).unwrap_or(""));
         theme::select(theme);
+        let on: Vec<bool> = modules::ALL.iter().map(|m| flag("modules", m.id, m.default_on)).collect();
         Config {
             theme,
-            on: modules::ALL.iter().map(|m| flag("modules", m.id, m.default_on)).collect(),
+            live: on.clone(),
+            locked: false,
+            on,
             mods: thirdparty::ALL
                 .iter()
                 .map(|m| (m.slug.to_string(), m.library || flag("mods", m.slug, m.default_on)))
@@ -41,6 +49,21 @@ impl Config {
                 .unwrap_or_default(),
             path,
         }
+    }
+
+    pub fn locked(&self) -> bool {
+        self.locked
+    }
+
+    pub fn lock(&mut self, locked: bool) {
+        self.locked = locked;
+        self.refresh();
+    }
+
+    /// Call after changing `on`.
+    pub fn refresh(&mut self) {
+        let locked = self.locked;
+        self.live = modules::ALL.iter().zip(&self.on).map(|(m, &on)| on && !(locked && m.bannable())).collect();
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -63,5 +86,25 @@ impl Config {
         let tmp = self.path.with_extension("tmp");
         std::fs::write(&tmp, root.dump())?;
         std::fs::rename(tmp, &self.path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules as m;
+
+    #[test]
+    fn nothing_bannable_runs_in_shared_worlds() {
+        let dir = std::env::temp_dir().join(format!("rusting-lock-{}", std::process::id()));
+        let mut cfg = Config::load(&dir);
+        cfg.on[m::ZOOM] = true;
+        cfg.refresh();
+        assert!(cfg.live[m::ZOOM]);
+        cfg.lock(true);
+        assert!(!cfg.live[m::ZOOM] && cfg.on[m::ZOOM], "off, but the choice is kept");
+        assert!(cfg.live[m::FPS], "harmless ones carry on");
+        cfg.lock(false);
+        assert!(cfg.live[m::ZOOM]);
     }
 }

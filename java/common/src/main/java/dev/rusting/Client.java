@@ -570,10 +570,36 @@ public final class Client {
         return (guards & 1 << which) != 0;
     }
 
+    private boolean shared;
+
+    /** Whether other people share the world. Anything that could get you banned stops while they do. */
+    public void shared(boolean now) {
+        if (now != shared) {
+            shared = now;
+            flag(now);
+            bridge.send(Bridge.SHARED);
+            refreshInfo();
+        }
+    }
+
+    public void scroll(int notches) {
+        bridge.in.put((byte) 0).putInt(notches);
+        bridge.send(Bridge.SCROLL);
+    }
+
+    public void drag(int x, int y) {
+        bridge.in.put((byte) 1).putInt(x).putInt(y);
+        bridge.send(Bridge.SCROLL);
+    }
+
     /** A short note under the crosshair. */
     public void flash(String text) {
+        flash(text, 60);
+    }
+
+    public void flash(String text, int ticks) {
         flash = text;
-        flashTicks = 60;
+        flashTicks = ticks;
     }
 
     private static void replay(ByteBuffer b, Canvas c) {

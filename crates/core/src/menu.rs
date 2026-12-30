@@ -54,7 +54,6 @@ pub struct Friend {
     /// they have swapped codes with us, so status can be seen
     pub linked: bool,
     pub world: String,
-    pub version: String,
     /// 8 by 8 RGB
     pub face: Option<Vec<u8>>,
 }
@@ -72,10 +71,10 @@ impl Friends {
         for _ in 0..r.u8()?.min(16) {
             let name = r.str()?.to_string();
             let flags = r.u8()?;
-            let (world, version) = (r.str()?.to_string(), r.str()?.to_string());
+            let (world, _) = (r.str()?.to_string(), r.str()?);
             let face = if flags & 8 != 0 { Some(r.take(192)?.to_vec()) } else { None };
             let (online, allowed, linked) = (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
-            out.list.push(Friend { name, online, allowed, linked, world, version, face });
+            out.list.push(Friend { name, online, allowed, linked, world, face });
         }
         Some(out)
     }
@@ -107,6 +106,8 @@ pub(crate) enum Hit {
     Extern(usize),
     Buy(usize),
     Theme(usize),
+    /// the scroll bar
+    Bar,
 }
 
 struct Button {
@@ -133,6 +134,12 @@ pub struct Menu {
     pub page: Page,
     pub friends: Friends,
     pub chat: chat::Chat,
+    /// how far down the settings list has been scrolled
+    scroll: i32,
+    /// how far it can go, and the bar's track as (x, top, height)
+    reach: i32,
+    track: (i32, i32, i32),
+    dragging: bool,
     /// the friend whose settings are showing
     settings_of: Option<usize>,
     /// 0 off, 1 on, 2 Iris not installed
@@ -154,6 +161,10 @@ impl Default for Menu {
             page: Page::Title,
             friends: Friends::default(),
             chat: chat::Chat::default(),
+            scroll: 0,
+            reach: 0,
+            track: (0, 0, 0),
+            dragging: false,
             settings_of: None,
             shaders: 2,
             owned: 0,
@@ -198,7 +209,7 @@ impl Menu {
             self.sign_in(auth, &s, out);
         } else if self.page == Page::Title {
             self.title(&s, out);
-            if cfg.on[modules::MODWATCH] && !self.mod_changes.is_empty() {
+            if cfg.live[modules::MODWATCH] && !self.mod_changes.is_empty() {
                 let note = format!("{} mod file(s) changed: see Safety", self.mod_changes.len());
                 out.text(s.w / 2, 8, WARN, true, &note);
             }
@@ -334,7 +345,7 @@ impl Menu {
             out.text(x + 32, y + 3, if friend.online { INK } else { MUTED }, false, &friend.name);
             let room = ((width - 36) / 6).max(0) as usize;
             let line = if friend.online {
-                format!("{} {}", friend.world, friend.version)
+                friend.world.clone()
             } else if friend.linked {
                 "Not joinable".to_string()
             } else {
@@ -430,12 +441,34 @@ impl Menu {
             rows.insert(0, (Hit::Theme(next), &theme_label, true, &[]));
         }
 
-        let mut y = [36, 36];
+        // two passes: how tall the list is, then what of it shows
+        let tall_of = |warning: &[&str]| if warning.is_empty() { 15 } else { 33 };
+        let mut ends = [0, 0];
+        for (_, _, _, warning) in &rows {
+            let col = usize::from(ends[1] < ends[0]);
+            ends[col] += tall_of(warning) + 1;
+        }
+        let changes = if self.section == Section::Own(Tab::Safety) && cfg.live[modules::MODWATCH] {
+            self.mod_changes.len().min(5) as i32 * 10 + if self.mod_changes.is_empty() { 0 } else { 24 }
+        } else {
+            0
+        };
+        let bottom = s.h - 14;
+        self.reach = (36 + ends[0].max(ends[1]) + changes - bottom).max(0);
+        self.scroll = self.scroll.clamp(0, self.reach);
+
+        let mut y = [36 - self.scroll, 36 - self.scroll];
         for (hit, name, on, warning) in rows {
             // fill whichever column is shorter so the tall rows spread out
             let col = usize::from(y[1] < y[0]);
             let x = left + col as i32 * (column + 12);
-            let height = if warning.is_empty() { 15 } else { 33 };
+            let height = tall_of(warning);
+            if y[col] < 36 || y[col] + height > bottom {
+                y[col] += height + 1;
+                continue;
+            }
+            let barred = cfg.locked() && matches!(hit, Hit::Module(i) if modules::ALL[i].bannable());
+            let on = on && !barred;
             let inside = s.mouse.0 >= x && s.mouse.0 < x + column && s.mouse.1 >= y[col] && s.mouse.1 < y[col] + height;
             if let (true, Hit::Module(i)) = (inside, hit) {
                 if i == modules::LAYERS {
@@ -476,17 +509,28 @@ impl Menu {
             let sx = x + column - 21;
             pill(out, sx, y[col] + 3, 16, 8, if on { accent() } else { 0xff3d_3531 });
             out.rect(sx + if on { 9 } else { 2 }, y[col] + 5, 5, 4, INK);
+            let warning: &[&str] = if barred { &["Off while others share", "this world"] } else { warning };
             for (i, line) in warning.iter().enumerate() {
                 out.text(x + 5, y[col] + 14 + i as i32 * 9, WARN, false, line);
             }
             y[col] += height + 1;
         }
 
+        if self.reach > 0 {
+            let x = left + column * 2 + 14;
+            let (top, length) = (36, bottom - 36);
+            self.track = (x, top, length);
+            self.area(s.mouse, x - 2, top, 9, length, Hit::Bar);
+            let thumb = (length * length / (length + self.reach)).max(12);
+            out.rect(x + 1, top, 3, length, GLASS);
+            out.rect(x, top + (length - thumb) * self.scroll / self.reach, 5, thumb, accent());
+        }
+
         if shot > 0 {
             // until something is pointed at, show what is being worn
-            let worn = cosmetics::mask(&cfg.on) & (cosmetics::FREE | self.owned);
-            let (mask, layers) = self.looking.unwrap_or((worn, cfg.on[modules::LAYERS]));
-            let (x, top) = (left + column * 2 + 20, 36);
+            let worn = cosmetics::mask(&cfg.live) & (cosmetics::FREE | self.owned);
+            let (mask, layers) = self.looking.unwrap_or((worn, cfg.live[modules::LAYERS]));
+            let (x, top) = (left + column * 2 + 24, 36);
             let tall = (shot * 3 / 2).min(s.h - top - 40);
             pill(out, x, top, shot, tall, GLASS);
             figure::draw(out, mask, layers, x, top, shot, tall, s.ms);
@@ -496,7 +540,7 @@ impl Menu {
         if self.section == Section::Own(Tab::Cosmetics) && self.opened_checkout {
             out.text(s.w / 2, s.h - 12, MUTED, true, "Checkout link opened and copied");
         }
-        if self.section == Section::Own(Tab::Safety) && cfg.on[modules::MODWATCH] && !self.mod_changes.is_empty() {
+        if self.section == Section::Own(Tab::Safety) && cfg.live[modules::MODWATCH] && !self.mod_changes.is_empty() {
             let mut line = y[0].max(y[1]) + 4;
             for change in self.mod_changes.iter().take(4) {
                 out.text(s.w / 2, line, WARN, true, change);
@@ -521,6 +565,24 @@ impl Menu {
         }
     }
 
+    /// The mouse wheel; positive moves towards the top.
+    pub fn wheel(&mut self, notches: i32) {
+        self.scroll = (self.scroll - notches.saturating_mul(16)).clamp(0, self.reach);
+    }
+
+    /// Moving with the button held, after pressing on the scroll bar.
+    pub fn drag(&mut self, _x: i32, y: i32) {
+        if self.dragging {
+            self.seek(y);
+        }
+    }
+
+    fn seek(&mut self, y: i32) {
+        let (_, top, length) = self.track;
+        let thumb = (length * length / (length + self.reach).max(1)).max(12);
+        self.scroll = ((y - top - thumb / 2) * self.reach / (length - thumb).max(1)).clamp(0, self.reach);
+    }
+
     /// Returns an action for Java to carry out, and whether settings changed.
     pub fn click(&mut self, cfg: &mut Config, x: i32, y: i32, in_world: bool) -> (Option<u8>, bool) {
         let hit = self
@@ -533,7 +595,12 @@ impl Menu {
         if hit.is_some() {
             self.buttons.clear();
         }
+        self.dragging = matches!(hit, Some(Hit::Bar));
         match hit {
+            Some(Hit::Bar) => {
+                self.seek(y);
+                (None, false)
+            }
             Some(Hit::Action(a)) => {
                 // the rows move up when one goes
                 if (REMOVE..REMOVE + 16).contains(&a) {
@@ -544,6 +611,7 @@ impl Menu {
             Some(Hit::Settings(s)) => {
                 self.page = Page::Settings;
                 self.section = s;
+                self.scroll = 0;
                 (None, false)
             }
             Some(Hit::Gear(i)) => {
@@ -569,7 +637,12 @@ impl Menu {
                 (Some(BUY + n as u8), false)
             }
             Some(Hit::Module(i)) => {
+                // a barred switch stays as the player left it
+                if cfg.locked() && modules::ALL[i].bannable() {
+                    return (None, false);
+                }
                 cfg.on[i] = !cfg.on[i];
+                cfg.refresh();
                 (None, true)
             }
             Some(Hit::Extern(i)) => {

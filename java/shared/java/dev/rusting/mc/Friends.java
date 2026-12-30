@@ -6,6 +6,7 @@ import dev.rusting.Hosting;
 import dev.rusting.p2p.Presence;
 import dev.rusting.p2p.Social;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -16,9 +17,15 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.HttpUtil;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /** What the friends page does to the game: open the world, or join one. */
@@ -30,14 +37,25 @@ final class Friends {
     /** Set while we wait for the router to tell us our address. */
     private static boolean opening;
 
+    /** Set when a world of yours starts, until it has been reopened or left alone. */
+    private static volatile boolean starting;
+
     static void register(Client client) {
         core = client;
+        // before the first tick in the new world, not after it
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> mc.execute(() -> {
+            guard(mc, client);
+            warnAboutJavaMods(mc, client);
+        }));
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> starting = true);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (social == null) {
                 var user = mc.getUser();
                 social = client.friends(FabricLoader.getInstance().getGameDir(), user.getProfileId(), user.getName());
             }
             listen(mc, client);
+            guard(mc, client);
+            reopen(mc, client);
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             opening = false;
@@ -45,6 +63,74 @@ final class Friends {
                 social.open(null);
             }
         });
+    }
+
+    /** Anyone else in the world, or about to be, turns the bannable features off. */
+    private static void guard(Minecraft mc, Client client) {
+        var own = mc.getSingleplayerServer();
+        client.shared(mc.getCurrentServer() != null || mc.level != null && own == null
+                || own != null && own.isPublished());
+    }
+
+    /** Java mods cannot be unloaded mid game, so the player is told instead. */
+    private static void warnAboutJavaMods(Minecraft mc, Client client) {
+        if (mc.getSingleplayerServer() != null) {
+            return;
+        }
+        List<String> loaded = new ArrayList<>();
+        for (String id : new String[] {"zoomify", "betterhurtcam", "mousetweaks", "nochatreports"}) {
+            FabricLoader.getInstance().getModContainer(id).ifPresent(mod -> loaded.add(mod.getMetadata().getName()));
+        }
+        if (!loaded.isEmpty()) {
+            client.flash("Still on, turn off under Mods and restart: " + String.join(", ", loaded), 200);
+        }
+    }
+
+    /** A world you left joinable is joinable again when you come back to it. */
+    private static void reopen(Minecraft mc, Client client) {
+        var server = mc.getSingleplayerServer();
+        if (!starting || social == null || server == null || mc.player == null) {
+            return;
+        }
+        starting = false;
+        if (remembered().contains(worldKey(mc)) && !social.isOpen() && !opening) {
+            toggle(mc);
+            client.flash("Making this world joinable again, as you left it", 100);
+        }
+    }
+
+    private static Path memory() {
+        return FabricLoader.getInstance().getGameDir().resolve("rusting-joinable.txt");
+    }
+
+    private static String worldKey(Minecraft mc) {
+        return mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString();
+    }
+
+    private static List<String> remembered() {
+        try {
+            return Files.readAllLines(memory(), StandardCharsets.UTF_8);
+        } catch (IOException none) {
+            return List.of();
+        }
+    }
+
+    /** Kept outside the world folder, so a downloaded world cannot ask to be opened. */
+    private static void remember(Minecraft mc, boolean joinable) {
+        if (mc.getSingleplayerServer() == null) {
+            return;
+        }
+        String world = worldKey(mc);
+        List<String> worlds = new ArrayList<>(remembered());
+        worlds.remove(world);
+        if (joinable) {
+            worlds.add(world);
+        }
+        try {
+            Files.write(memory(), worlds, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            social.note("Could not remember that this world is joinable.");
+        }
     }
 
     /** Says so when something has arrived, and keeps to the account's chat setting. */
@@ -140,6 +226,7 @@ final class Friends {
             opening = false;
             social.open(null);
             Hosting.shut();
+            remember(mc, false);
             social.note("Your world is no longer joinable.");
             return;
         }
@@ -203,6 +290,7 @@ final class Friends {
             social.open(new Presence.World(server.getWorldData().getLevelName(), part[1],
                     InetAddress.getByName(part[3]), Integer.parseInt(part[4])));
             social.note(why.isEmpty() ? "Your world is joinable by your friends." : why);
+            remember(mc, true);
         } catch (UnknownHostException | NumberFormatException e) {
             social.note("Could not work out your address.");
         }
