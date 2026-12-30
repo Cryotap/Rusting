@@ -1,4 +1,5 @@
 use crate::gear::{self, Choices};
+use crate::minimap::{self, Minimap};
 use crate::theme::accent;
 use crate::extras::Extras;
 use crate::info::Info;
@@ -148,6 +149,7 @@ pub struct Hud {
     pub info: Info,
     clicks: [VecDeque<u64>; 2],
     damage: gear::Damage,
+    pub map: Minimap,
 }
 
 const PANEL: u32 = 0x9016_1210;
@@ -231,6 +233,9 @@ impl Hud {
             x += widest + 12;
         }
 
+        if on[m::MINIMAP] {
+            self.map.draw(out, f.width, f.yaw);
+        }
         if on[m::MIRROR] {
             gear::mirror(out, f, picks);
         }
@@ -250,7 +255,7 @@ impl Hud {
             }
         }
         if on[m::KEYS] {
-            keystrokes(f, out);
+            keystrokes(f, if on[m::MINIMAP] { minimap::DEPTH } else { 0 }, out);
         }
         if on[m::DURABILITY] {
             let low = f.armor.iter().enumerate().filter(|(_, (left, max))| *max > 0 && left * 10 < *max);
@@ -280,14 +285,14 @@ impl Hud {
     }
 }
 
-fn keystrokes(f: &Frame, out: &mut Writer) {
+fn keystrokes(f: &Frame, below: i32, out: &mut Writer) {
     let x = f.width - 62;
     let caps = [("W", 0, 20, 0, 18), ("A", 1, 0, 20, 18), ("S", 2, 20, 20, 18), ("D", 3, 40, 20, 18),
                 ("SPACE", 4, 0, 40, 58), ("LMB", 5, 0, 60, 28), ("RMB", 6, 30, 60, 28)];
     for (label, bit, dx, dy, w) in caps {
         let down = f.keys & (1 << bit) != 0;
-        out.rect(x + dx, 4 + dy, w, 18, if down { accent() } else { PANEL });
-        out.text(x + dx + w / 2, 9 + dy, INK, true, label);
+        out.rect(x + dx, below + 4 + dy, w, 18, if down { accent() } else { PANEL });
+        out.text(x + dx + w / 2, below + 9 + dy, INK, true, label);
     }
 }
 

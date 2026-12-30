@@ -46,6 +46,7 @@ pub const FRIENDS: i32 = 21;
 pub const MESSAGES: i32 = 22;
 pub const SHARED: i32 = 23;
 pub const SCROLL: i32 = 24;
+const MAP: i32 = 25;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -185,7 +186,7 @@ impl Client {
 
     fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
         // nothing works until the account has been checked
-        if self.auth != SIGNED_IN && matches!(op, HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
+        if self.auth != SIGNED_IN && matches!(op, MAP | HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
             return Some(());
         }
         match op {
@@ -203,6 +204,7 @@ impl Client {
                 self.hud.draw(&self.cfg.live, &self.cfg.picks, &f, &extra, out);
             }
             TICK => self.on_tick(r, out)?,
+            MAP => self.hud.map.read(r)?,
             MENU => {
                 let (w, h, mx, my) = (r.i32()?, r.i32()?, r.i32()?, r.i32()?);
                 let ms = r.u64()?;
@@ -348,6 +350,8 @@ impl Client {
                     u8::from(self.cfg.live[m::BORDERLESS]),
                     u8::from(self.cfg.live[m::SPRINT]),
                     u8::from(self.cfg.live[m::CROSSHAIR]),
+                    u8::from(self.cfg.live[m::SEARCH]),
+                    u8::from(self.cfg.live[m::MINIMAP]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

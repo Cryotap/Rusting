@@ -153,6 +153,9 @@ modules! {
         &["Shows others' health:", "banned on PvP servers"];
     SPRINT = "sprint", "Auto sprint", Tweaks, false, &[];
     AUTOGG = "autogg", "Auto GG", Tweaks, false, &[];
+    SEARCH = "search", "Inventory search", Tweaks, true, &[];
+    MINIMAP = "minimap", "Minimap (terrain)", Hud, false,
+        &["Maps are banned on some", "survival and PvP servers"];
 }
 
 #[cfg(test)]

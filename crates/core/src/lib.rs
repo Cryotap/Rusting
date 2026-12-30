@@ -15,6 +15,7 @@ pub mod json;
 pub mod chat;
 mod gear;
 mod menu;
+mod minimap;
 pub mod model;
 pub mod modules;
 pub mod plugin;

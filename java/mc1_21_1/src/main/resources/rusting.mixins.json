@@ -3,6 +3,7 @@
   "package": "dev.rusting.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "ContainerAccessor",
     "CrosshairMixin",
     "HurtShakeMixin",
     "LoginGateMixin",

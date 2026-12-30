@@ -114,7 +114,24 @@ public final class Client {
 
     private String targetName = "";
     private float targetHealth, targetMost;
-    private boolean autoSprint, ownCrosshair, goodGame;
+    private boolean autoSprint, ownCrosshair, goodGame, search, minimap;
+
+    /** Whether containers get a search box. */
+    public boolean search() {
+        return search;
+    }
+
+    public boolean minimap() {
+        return minimap;
+    }
+
+    /** The ground around the player: a colour and a height per block, north west first. */
+    public void map(int[] colours, short[] heights) {
+        for (int i = 0; i < colours.length; i++) {
+            bridge.in.putInt(colours[i]).putShort(heights[i]);
+        }
+        bridge.send(Bridge.MAP);
+    }
 
     /** The living thing under the crosshair, or an empty name. */
     public void target(String name, float health, float most) {
@@ -531,7 +548,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = false;
             guards = 0;
             return;
         }
@@ -544,6 +561,8 @@ public final class Client {
         borderless = reply.get() != 0;
         autoSprint = reply.get() != 0;
         ownCrosshair = reply.get() != 0;
+        search = reply.get() != 0;
+        minimap = reply.get() != 0;
         mask = reply.getShort();
     }
 
