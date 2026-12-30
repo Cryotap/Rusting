@@ -31,8 +31,6 @@ pub const BUY: u8 = 16;
 pub const APPROVE_MODS: u8 = 8;
 
 /// Button codes for the friends page; the rows add their index.
-pub const COPY_CODE: u8 = 40;
-pub const PASTE_CODE: u8 = 41;
 pub const TOGGLE_OPEN: u8 = 42;
 pub const ALLOW: u8 = 48;
 pub const JOIN: u8 = 64;
@@ -300,13 +298,9 @@ impl Menu {
 
         // taken out while drawing so the rows can be read and buttons added
         let friends = std::mem::take(&mut self.friends);
-        // the third button only exists inside a world
-        let start = s.w / 2 - if s.in_world { 152 } else { 98 };
-        self.chip(out, s, start, 30, 96, "Copy my code", false, COPY_CODE);
-        self.chip(out, s, start + 100, 30, 96, "Paste a code", false, PASTE_CODE);
         if s.in_world {
             let label = if friends.open { "Joinable: on" } else { "Joinable: off" };
-            self.chip(out, s, start + 200, 30, 104, label, friends.open, TOGGLE_OPEN);
+            self.chip(out, s, s.w / 2 - 52, 30, 104, label, friends.open, TOGGLE_OPEN);
         }
         let lines = wrap(&friends.note, ((s.w - 16) / 6).max(1) as usize);
         for (i, line) in lines.iter().enumerate() {
@@ -314,14 +308,15 @@ impl Menu {
         }
         // everything below moves down when the note needs more than one line
         let extra = lines.len().saturating_sub(1) as i32 * 10;
+        let below = self.add_friend(s, out, 60 + extra);
         if friends.list.is_empty() {
-            out.text(s.w / 2, 70 + extra, MUTED, true, "Swap codes here, or add by username under Messages.");
+            out.text(s.w / 2, below + 8, MUTED, true, "No friends yet.");
         }
 
         let columns = if friends.list.len() > 4 && s.w >= 420 { 2 } else { 1 };
         let width = ((s.w - 20) / columns - 6).min(230);
         let left = s.w / 2 - (columns * (width + 6) - 6) / 2;
-        let mut bottom = [62 + extra; 2];
+        let mut bottom = [below; 2];
         for (i, friend) in friends.list.iter().enumerate() {
             let column = i % columns as usize;
             let (x, y) = (left + column as i32 * (width + 6), bottom[column]);
@@ -352,7 +347,7 @@ impl Menu {
             } else if friend.linked {
                 "Not joinable".to_string()
             } else {
-                "Swap codes".to_string()
+                "Add them by name".to_string()
             };
             let line: String = line.chars().take(room).collect();
             out.text(x + 32, y + 13, if hot { accent() } else { FAINT }, false, &line);

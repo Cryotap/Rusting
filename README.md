@@ -241,3 +241,15 @@ so only trust code you have read or built.
 Rusting Client is MIT. Third-party mods are not included in this repository or
 its builds. Your computer downloads them from Modrinth, each under its own
 licence.
+
+## Friends and messages
+
+Add a friend by typing their Java Edition username on the Friends page. They see
+the request there the next time they are playing and accept or decline it. The
+request is signed with the certificate Mojang gives every account, so nobody can
+pose as someone else, and no server of ours is involved.
+
+Messages go straight from one game to the other when both are online and their
+routers allow it, sealed so only the two of you can read them. Otherwise they are
+left in the BitTorrent DHT and can take a minute. A direct line means friends'
+computers learn each other's internet address, as joining a world already does.

@@ -291,9 +291,10 @@ public final class Client {
                     public dev.rusting.p2p.Requests.Profile byId(UUID id) {
                         return share.byId(id);
                     }
-                });
-                messenger.start(dev.rusting.p2p.Dht.PUBLIC, requests);
-                chat = new ChatView(social, messenger, requests, share);
+                }, new dev.rusting.p2p.Certificates(() -> playerKeys.get(), share::certificateKeys));
+                messenger.start(dev.rusting.p2p.Dht.PUBLIC);
+                requests.start(dev.rusting.p2p.Dht.PUBLIC);
+                chat = new ChatView(social, messenger, requests);
             } catch (IOException | java.security.GeneralSecurityException e) {
                 return null;
             }
@@ -302,6 +303,12 @@ public final class Client {
     }
 
     private ChatView chat;
+    private volatile Supplier<dev.rusting.p2p.Certificates.Own> playerKeys = () -> null;
+
+    /** The key pair Mojang certified for this account, as the game holds it. */
+    public void playerKeys(Supplier<dev.rusting.p2p.Certificates.Own> keys) {
+        playerKeys = keys;
+    }
     private boolean chatAllowed = true;
 
     /** The messages page and everything behind it; null until the player is known. */
@@ -474,9 +481,7 @@ public final class Client {
         refreshShop(120_000);
         if (ticks % 20 == 0 && self != null) {
             // wait for the buyer list, or bought items would drop off the skin for a moment
-            share.carry(social == null ? null : social.published());
-            // someone who wants to be found should not wait on the shop being reachable
-            if (share.loaded() || ticks > 600 && social != null && social.findable()) {
+            if (share.loaded()) {
                 share.publish(token.get(), sharing ? mask : 0);
             }
             if (share.takeNotice()) {

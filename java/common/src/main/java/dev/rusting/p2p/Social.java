@@ -170,9 +170,11 @@ public final class Social {
         keys.remove(id);
         blocked.remove(id);
         online.remove(id);
-        Map<UUID, String> asked = read("asked.txt");
-        asked.remove(id);
-        save("asked.txt", asked);
+        for (String list : new String[] {"asked.txt", "answers.txt"}) {
+            Map<UUID, String> lines = read(list);
+            lines.remove(id);
+            save(list, lines);
+        }
         try {
             write("friends.txt", friends);
             write("friend-keys.txt", keys);
@@ -243,30 +245,32 @@ public final class Social {
         nudge();
     }
 
-    /** People you have asked, by name, who have not answered: "key:name". */
-    Map<UUID, byte[]> asked() {
-        Map<UUID, byte[]> keys = new LinkedHashMap<>();
-        read("asked.txt").forEach((id, line) -> {
-            if (line.length() > 65 && line.charAt(64) == ':') {
-                keys.put(id, HexFormat.of().parseHex(line.substring(0, 64)));
-            }
-        });
-        return keys;
+    /** People you have asked, by name, who have not answered. */
+    Map<UUID, String> asked() {
+        return read("asked.txt");
     }
 
-    void ask(UUID id, String friend, byte[] key) {
+    void ask(UUID id, String friend) {
         Map<UUID, String> asked = read("asked.txt");
-        asked.put(id, HexFormat.of().formatHex(key) + ":" + friend);
+        asked.put(id, friend);
         save("asked.txt", asked);
     }
 
-    /** They said yes; only counts if you did ask. */
-    void accepted(UUID id) {
-        String line = read("asked.txt").get(id);
-        byte[] key = asked().get(id);
-        if (key != null) {
-            addFriend(id, line.substring(65), key);
-        }
+    /** People you said yes to, and when; they are told for a day. */
+    Map<UUID, Long> answers() {
+        Map<UUID, Long> out = new LinkedHashMap<>();
+        read("answers.txt").forEach((id, when) -> {
+            if (when.matches("\\d{1,12}")) {
+                out.put(id, Long.parseLong(when));
+            }
+        });
+        return out;
+    }
+
+    void answer(UUID id, long when) {
+        Map<UUID, String> answers = read("answers.txt");
+        answers.put(id, Long.toString(when));
+        save("answers.txt", answers);
     }
 
     boolean ignored(UUID id) {
@@ -285,24 +289,6 @@ public final class Social {
         } catch (IOException e) {
             note = "Could not save that.";
         }
-    }
-
-    /** Whether others may add you by username, which puts your key in your skin. */
-    public boolean findable() {
-        return read("findable.txt").containsKey(self);
-    }
-
-    public void findable(boolean on) {
-        Map<UUID, String> list = new LinkedHashMap<>();
-        if (on) {
-            list.put(self, "yes");
-        }
-        save("findable.txt", list);
-    }
-
-    /** The key to write into your skin, or null to leave it out. */
-    public byte[] published() {
-        return findable() ? me.publicKey().clone() : null;
     }
 
     /** The world to offer friends, or null to stop offering it. */

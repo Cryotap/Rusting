@@ -409,34 +409,49 @@ public final class Share {
         try {
             String reply = text("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name);
             String id = field(reply, "id");
-            return id == null || !id.matches("[0-9a-f]{32}") ? null : byId(new UUID(
-                    Long.parseUnsignedLong(id.substring(0, 16), 16), Long.parseUnsignedLong(id.substring(16), 16)));
+            String proper = field(reply, "name");
+            return id == null || !id.matches("[0-9a-f]{32}") || proper == null || !proper.matches("\\w{1,16}") ? null
+                    : new dev.rusting.p2p.Requests.Profile(new UUID(Long.parseUnsignedLong(id.substring(0, 16), 16),
+                            Long.parseUnsignedLong(id.substring(16), 16)), proper);
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** A player's name and the friend key their skin carries, as Mojang has it now. Blocks. */
+    /** A player's name as Mojang has it now. Blocks. */
     public dev.rusting.p2p.Requests.Profile byId(UUID id) {
         try {
-            String reply = text(SESSION + id.toString().replace("-", ""));
-            String name = field(reply, "name");
-            String value = field(reply, "value");
-            if (name == null || !name.matches("\\w{1,16}")) {
-                return null;
-            }
-            byte[] found = null;
-            if (value != null) {
-                String textures = new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
-                Matcher url = Pattern.compile("\"SKIN\"\\s*:\\s*\\{\\s*\"url\"\\s*:\\s*\"([^\"]+)\"").matcher(textures);
-                if (url.find()) {
-                    found = decodeKey(skin(url.group(1)));
-                }
-            }
-            return new dev.rusting.p2p.Requests.Profile(id, name, found);
+            String name = field(text(SESSION + id.toString().replace("-", "")), "name");
+            return name == null || !name.matches("\\w{1,16}") ? null
+                    : new dev.rusting.p2p.Requests.Profile(id, name);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private volatile List<java.security.PublicKey> issuers = List.of();
+
+    /** The keys Mojang signs player certificates with. Blocks the first time. */
+    public List<java.security.PublicKey> certificateKeys() {
+        if (issuers.isEmpty()) {
+            try {
+                String reply = text("https://api.minecraftservices.com/publickeys");
+                Matcher list = Pattern.compile("\"playerCertificateKeys\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(reply);
+                List<java.security.PublicKey> found = new java.util.ArrayList<>();
+                if (list.find()) {
+                    Matcher key = Pattern.compile("\"publicKey\"\\s*:\\s*\"([^\"]+)\"").matcher(list.group(1));
+                    while (key.find()) {
+                        found.add(java.security.KeyFactory.getInstance("RSA").generatePublic(
+                                new java.security.spec.X509EncodedKeySpec(
+                                        Base64.getMimeDecoder().decode(key.group(1).replace("\\/", "/")))));
+                    }
+                }
+                issuers = List.copyOf(found);
+            } catch (Exception e) {
+                return List.of();
+            }
+        }
+        return issuers;
     }
 
     // a corner of the skin that is never drawn, below the cosmetics code

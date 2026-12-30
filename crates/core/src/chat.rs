@@ -15,7 +15,6 @@ const SOUND: u8 = 105;
 const MAKE_GROUP: u8 = 106;
 const LEAVE: u8 = 107;
 const ADD: u8 = 109;
-const FINDABLE: u8 = 110;
 const SELECT: u8 = 128;
 const PICK: u8 = 160;
 const ACCEPT: u8 = 192;
@@ -48,15 +47,14 @@ pub struct Line {
 pub struct Chat {
     tab: u8,
     sound: bool,
-    findable: bool,
     barred: bool,
-    note: String,
+    pub(crate) note: String,
     talks: Vec<Talk>,
     selected: usize,
     members: String,
     lines: Vec<Line>,
     friends: Vec<(String, bool)>,
-    requests: Vec<String>,
+    pub(crate) requests: Vec<String>,
 }
 
 impl Chat {
@@ -65,7 +63,6 @@ impl Chat {
         let mut out = Chat {
             tab,
             sound: flags & 1 != 0,
-            findable: flags & 2 != 0,
             barred: flags & 4 != 0,
             note: r.str()?.to_string(),
             ..Chat::default()
@@ -101,6 +98,34 @@ fn fit(text: &str, room: i32) -> String {
 }
 
 impl Menu {
+    /// Adding by username, and whoever is asking, on the friends page.
+    /// Returns where the rest of the page starts.
+    pub(crate) fn add_friend(&mut self, s: &Screen, out: &mut Writer, mut y: i32) -> i32 {
+        let width = (s.w - 20).min(230);
+        let left = s.w / 2 - width / 2;
+        let chat = std::mem::take(&mut self.chat);
+        out.field(USERNAME, left, y, width - 62);
+        self.chip(out, s, left + width - 58, y, 58, "Add", true, ADD);
+        y += 17;
+        if !chat.note.is_empty() {
+            for line in wrap(&chat.note, (width / 6).max(1) as usize) {
+                out.text(s.w / 2, y, MUTED, true, &line);
+                y += 9;
+            }
+            y += 2;
+        }
+        // the first few only, so the friends below stay on screen
+        for (i, name) in chat.requests.iter().take(3).enumerate() {
+            pill(out, left, y, width, 16, GLASS);
+            out.text(left + 6, y + 4, INK, false, &fit(name, width - 104));
+            self.chip(out, s, left + width - 98, y + 1, 46, "Accept", true, ACCEPT + i as u8);
+            self.chip(out, s, left + width - 50, y + 1, 48, "Decline", false, DECLINE + i as u8);
+            y += 18;
+        }
+        self.chat = chat;
+        y + 2
+    }
+
     pub(crate) fn chat_page(&mut self, s: &Screen, out: &mut Writer) {
         let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
@@ -239,11 +264,9 @@ impl Menu {
         out.text(left, 32, INK, false, "Add a friend by username");
         out.field(USERNAME, left, 43, width - 62);
         self.chip(out, s, left + width - 58, 43, 58, "Request", true, ADD);
-        let label = if chat.findable { "Others can add me by name: on" } else { "Others can add me by name: off" };
-        self.chip(out, s, left, 62, width, label, chat.findable, FINDABLE);
-        let mut y = 80;
+        let mut y = 62;
         let room = (width / 6).max(1) as usize;
-        let explain = "This puts your friend key in an unseen corner of your skin.";
+        let explain = "Type their Java Edition username.";
         for line in wrap(if chat.note.is_empty() { explain } else { &chat.note }, room) {
             out.text(s.w / 2, y, if chat.note.is_empty() { FAINT } else { MUTED }, true, &line);
             y += 9;

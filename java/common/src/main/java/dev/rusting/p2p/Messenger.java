@@ -31,7 +31,9 @@ public final class Messenger {
     public static final int GROUP_SIZE = 8;
     private static final int KEPT = 60;
     private static final int WAITING = 40;
-    private static final int TEXT = 1, GROUP = 2, LEAVE = 3, ACCEPT = 4;
+    private static final int TEXT = 1, GROUP = 2, LEAVE = 3;
+    /** where the sender can be reached directly; numbered 0 so nothing waits on it */
+    private static final int HERE = 5;
     private static final UUID DIRECT = new UUID(0, 0);
     /** What fits in one box once it has been sealed. */
     private static final int BOX = 960;
@@ -72,6 +74,8 @@ public final class Messenger {
         long seen;
         boolean dirty;
         long published;
+        long visited;
+        volatile boolean visiting;
     }
 
     private final Social social;
@@ -86,6 +90,7 @@ public final class Messenger {
     private boolean changed;
     private boolean sound = true;
     private long last;
+    private volatile Link link;
 
     public Messenger(Social social, Path root) {
         this.social = social;
@@ -183,6 +188,7 @@ public final class Messenger {
             queue(other, TEXT, chat.group() ? to : DIRECT, time, text.getBytes(StandardCharsets.UTF_8));
         }
         add(chat, new Line(time, social.self(), social.name(), time, text));
+        others.forEach(this::push);
         nudge();
         return true;
     }
@@ -235,26 +241,69 @@ public final class Messenger {
         nudge();
     }
 
-    /** Lets the player know someone is asking to be their friend. */
-    void requested(String name) {
-        newest = name + " wants to be friends";
+    /** Something to tell the player about, with the pop. */
+    void announce(String what) {
+        newest = what;
         arrived.incrementAndGet();
     }
 
-    synchronized void accepted(UUID friend) {
-        queue(friend, ACCEPT, DIRECT, next(), new byte[0]);
-        nudge();
+    /** Whether there is a direct line to this friend right now. */
+    public boolean direct(UUID friend) {
+        Link line = link;
+        return line != null && line.up(friend);
     }
 
     // the network
 
-    public void start(List<InetSocketAddress> entry, Requests requests) {
-        Thread thread = new Thread(() -> run(entry, requests), "rusting-chat");
+    /** Opens the direct line beside the DHT. */
+    public void connect(List<InetSocketAddress> entry, boolean loopback) throws IOException {
+        Link line = new Link(entry, social.identity(), social.self(), id -> reachable().get(id), loopback);
+        link = line;
+        line.listen((from, box) -> {
+            if (take(from, box)) {
+                // says it arrived without waiting for the next look
+                push(from);
+                nudge();
+            }
+        });
+        line.find();
+    }
+
+    private void push(UUID to) {
+        Link line = link;
+        if (line != null) {
+            line.push(to, compose(to));
+        }
+    }
+
+    /** Holds the direct lines open and resends what has not been confirmed. */
+    public void tend() {
+        Link line = link;
+        if (line == null) {
+            return;
+        }
+        line.find();
+        for (UUID id : reachable().keySet()) {
+            boolean waiting;
+            synchronized (this) {
+                waiting = !peer(id).outbox.isEmpty();
+            }
+            line.tend(id, waiting, () -> compose(id));
+        }
+    }
+
+    public void start(List<InetSocketAddress> entry) {
+        try {
+            connect(entry, false);
+        } catch (IOException e) {
+            // messages still go by way of the DHT
+        }
+        Thread thread = new Thread(() -> run(entry), "rusting-chat");
         thread.setDaemon(true);
         thread.start();
     }
 
-    private void run(List<InetSocketAddress> entry, Requests requests) {
+    private void run(List<InetSocketAddress> entry) {
         ExecutorService pool = Executors.newFixedThreadPool(4, task -> {
             Thread t = new Thread(task, "rusting-chat-net");
             t.setDaemon(true);
@@ -270,27 +319,35 @@ public final class Messenger {
         });
         while (true) {
             try {
-                List<java.util.concurrent.Callable<Void>> jobs = new ArrayList<>();
-                reachable().forEach((id, key) -> jobs.add(() -> {
-                    visit(own.get(), id, key);
-                    return null;
-                }));
-                pool.invokeAll(jobs);
-                if (requests != null) {
-                    requests.round(own.get(), System.currentTimeMillis() / 1000);
-                }
+                tend();
+                long now = System.currentTimeMillis();
+                long every = now < watchedUntil ? 1_500 : 6_000;
+                // each friend on their own, so a slow look never holds up another's message
+                reachable().forEach((id, key) -> {
+                    Peer peer;
+                    synchronized (this) {
+                        peer = peer(id);
+                        if (peer.visiting || !peer.dirty && now - peer.visited < every) {
+                            return;
+                        }
+                        peer.visiting = true;
+                        peer.visited = now;
+                    }
+                    pool.execute(() -> {
+                        try {
+                            visit(own.get(), id, key);
+                        } finally {
+                            peer.visiting = false;
+                        }
+                    });
+                });
                 save();
-            } catch (InterruptedException stop) {
-                return;
-            } catch (IOException | GeneralSecurityException | RuntimeException e) {
+            } catch (IOException | RuntimeException e) {
                 // tried again shortly
             }
             synchronized (wake) {
                 try {
-                    if (!nudged) {
-                        wake.wait(System.currentTimeMillis() < watchedUntil ? 2_000 : 15_000);
-                    }
-                    nudged = false;
+                    wake.wait(500);
                 } catch (InterruptedException stop) {
                     return;
                 }
@@ -306,11 +363,10 @@ public final class Messenger {
         save();
     }
 
-    /** Friends, group members and people we have asked to be friends with. */
+    /** Friends and group members. */
     private synchronized Map<UUID, byte[]> reachable() {
         Map<UUID, byte[]> out = new LinkedHashMap<>();
         chats.values().forEach(c -> c.members.forEach(m -> out.put(m.id(), m.key())));
-        out.putAll(social.asked());
         out.putAll(social.keys());
         out.remove(social.self());
         return out;
@@ -318,19 +374,31 @@ public final class Messenger {
 
     private void visit(Dht dht, UUID id, byte[] key) {
         try {
+            // ours goes out first: whatever was just typed should not wait on a look
+            leave(dht, id, key);
             Keys.Channel theirs = Keys.channel(social.identity(), key, label(key));
             Dht.Note note = dht.get(theirs.publicKey());
             byte[] plain = note == null ? null : Keys.open(theirs.seal(), note.value());
             if (plain != null) {
                 take(id, plain);
-            }
-            byte[] box = box(id);
-            if (box != null) {
-                Keys.Channel mine = Keys.channel(social.identity(), key, label(social.publicKey()));
-                dht.put(mine, next(), Keys.seal(mine.seal(), box));
+                leave(dht, id, key);
             }
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             // this one can wait for the next round
+        }
+    }
+
+    private void leave(Dht dht, UUID id, byte[] key) throws IOException, GeneralSecurityException {
+        byte[] box = box(id);
+        if (box == null) {
+            return;
+        }
+        Keys.Channel mine = Keys.channel(social.identity(), key, label(social.publicKey()));
+        if (dht.put(mine, next(), Keys.seal(mine.seal(), box)) == 0) {
+            synchronized (this) {
+                // nobody took it: owed still, but give the network ten seconds
+                peer(id).published = System.currentTimeMillis() - 110_000;
+            }
         }
     }
 
@@ -342,30 +410,44 @@ public final class Messenger {
     private synchronized byte[] box(UUID id) {
         Peer peer = peer(id);
         long now = System.currentTimeMillis();
-        // the DHT forgets after a while, so anything still wanted is left again
-        boolean stale = now - peer.published > 120_000 && (!peer.outbox.isEmpty() || peer.seen > 0);
+        // the DHT forgets after a while, and our addresses change
+        boolean stale = now - peer.published > 120_000;
         if (!peer.dirty && !stale) {
             return null;
         }
         peer.dirty = false;
         peer.published = now;
+        return compose(id);
+    }
+
+    private synchronized byte[] compose(UUID id) {
+        Peer peer = peer(id);
         ByteBuffer out = ByteBuffer.allocate(BOX);
         out.putLong(peer.seen);
+        Link line = link;
+        if (line != null) {
+            put(out, new Packet(0, HERE, DIRECT, 0, line.addresses()));
+        }
         for (Packet p : peer.outbox) {
             if (out.remaining() < 35 + p.body.length) {
                 break;
             }
-            out.putLong(p.seq).put((byte) p.kind).putLong(p.group.getMostSignificantBits())
-                    .putLong(p.group.getLeastSignificantBits()).putLong(p.time).putShort((short) p.body.length).put(p.body);
+            put(out, p);
         }
         return java.util.Arrays.copyOf(out.array(), out.position());
     }
 
+    private static void put(ByteBuffer out, Packet p) {
+        out.putLong(p.seq).put((byte) p.kind).putLong(p.group.getMostSignificantBits())
+                .putLong(p.group.getLeastSignificantBits()).putLong(p.time).putShort((short) p.body.length).put(p.body);
+    }
+
     /** Reads a box left for us. Its sender is known to be who the key says. */
-    private synchronized void take(UUID from, byte[] plain) {
+    private synchronized boolean take(UUID from, byte[] plain) {
         Peer peer = peer(from);
         ByteBuffer in = ByteBuffer.wrap(plain);
         long read = in.getLong();
+        boolean fresh = false;
         if (peer.outbox.removeIf(p -> p.seq <= read)) {
             changed = true;
             // send on whatever did not fit last time
@@ -378,21 +460,25 @@ public final class Messenger {
             long time = in.getLong();
             byte[] body = new byte[Math.min(in.getShort() & 0xffff, in.remaining())];
             in.get(body);
+            Link line = link;
+            if (kind == HERE && line != null) {
+                line.learn(from, body);
+            }
             if (seq <= peer.seen) {
                 continue;
             }
             peer.seen = seq;
             peer.dirty = true;
+            fresh = true;
             changed = true;
             handle(from, kind, group, time, body);
         }
+        return fresh;
     }
 
     private void handle(UUID from, int kind, UUID group, long time, byte[] body) {
         Map<UUID, String> friends = social.friends();
-        if (kind == ACCEPT) {
-            social.accepted(from);
-        } else if (kind == TEXT) {
+        if (kind == TEXT) {
             chats();
             Chat chat = chats.get(group.equals(DIRECT) ? from : group);
             // groups take words from their members only, direct chats from friends only

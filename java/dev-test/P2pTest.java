@@ -115,14 +115,16 @@ public final class P2pTest {
             ma.round(dht);
             check(ma.chat(group).members.size() == 2, "left");
         }
-        // friend request by name, checked against the key in the sender's skin
+        // friend request by name, signed with stand-ins for Mojang's certificates
+        var rsa = java.security.KeyPairGenerator.getInstance("RSA");
+        rsa.initialize(2048);
+        var issuer = rsa.generateKeyPair();
         var danId = java.util.UUID.randomUUID();
         var eveId = java.util.UUID.randomUUID();
         var d = new dev.rusting.p2p.Social(root.resolve("d"), danId, "Dan", id -> null);
         var e = new dev.rusting.p2p.Social(root.resolve("e"), eveId, "Eva", id -> null);
         var md = new dev.rusting.p2p.Messenger(d, root.resolve("d"));
         var me = new dev.rusting.p2p.Messenger(e, root.resolve("e"));
-        var socials = Map.of(danId, d, eveId, e);
         var names = Map.of(danId, "Dan", eveId, "Eva");
         var directory = new dev.rusting.p2p.Requests.Directory() {
             public dev.rusting.p2p.Requests.Profile byName(String name) {
@@ -131,27 +133,64 @@ public final class P2pTest {
             }
 
             public dev.rusting.p2p.Requests.Profile byId(java.util.UUID id) {
-                return new dev.rusting.p2p.Requests.Profile(id, names.get(id), socials.get(id).published());
+                return new dev.rusting.p2p.Requests.Profile(id, names.get(id));
             }
         };
-        var rd = new dev.rusting.p2p.Requests(d, md, directory);
-        var re = new dev.rusting.p2p.Requests(e, me, directory);
+        var papers = new java.util.HashMap<java.util.UUID, dev.rusting.p2p.Certificates>();
+        for (var id : names.keySet()) {
+            var pair = rsa.generateKeyPair();
+            long expires = System.currentTimeMillis() + 3_600_000;
+            byte[] der = pair.getPublic().getEncoded();
+            var issue = java.security.Signature.getInstance("SHA1withRSA");
+            issue.initSign(issuer.getPrivate());
+            issue.update(java.nio.ByteBuffer.allocate(24 + der.length).putLong(id.getMostSignificantBits())
+                    .putLong(id.getLeastSignificantBits()).putLong(expires).put(der).array());
+            var own = new dev.rusting.p2p.Certificates.Own(expires, der, issue.sign(), pair.getPrivate());
+            papers.put(id, new dev.rusting.p2p.Certificates(() -> own,
+                    () -> java.util.List.of(issuer.getPublic())));
+        }
+        var proof = papers.get(danId).sign(new byte[] {1});
+        check(papers.get(eveId).genuine(danId, new byte[] {1}, proof), "a real signature");
+        check(!papers.get(eveId).genuine(eveId, new byte[] {1}, proof), "not somebody else's name");
+        check(!papers.get(eveId).genuine(danId, new byte[] {2}, proof), "not other words");
+        var rd = new dev.rusting.p2p.Requests(d, md, directory, papers.get(danId));
+        var re = new dev.rusting.p2p.Requests(e, me, directory, papers.get(eveId));
         try (Dht dht = new Dht(entry)) {
             long now = System.currentTimeMillis() / 1000;
-            rd.add("Eva");
-            rd.round(dht, now);
-            check(rd.note().contains("has not switched on"), "needs their consent");
-            e.findable(true);
             rd.add("Eva");
             rd.round(dht, now);
             re.round(dht, now);
             check(re.incoming().size() == 1 && re.incoming().get(0).name().equals("Dan"), "request arrives");
             check(e.rows().isEmpty(), "not friends until accepted");
             re.accept(danId);
+            re.round(dht, now);
+            rd.round(dht, now + 30);
+            check(d.rows().size() == 1 && e.rows().size() == 1 && d.rows().get(0).name().equals("Eva"),
+                    "friends both ways");
+        }
+
+        // the direct line: addresses cross in the boxes, then words go straight over
+        md.connect(entry, true);
+        me.connect(entry, true);
+        try (Dht dht = new Dht(entry)) {
+            md.round(dht);
             me.round(dht);
             md.round(dht);
-            check(d.rows().size() == 1 && e.rows().size() == 1 && d.rows().get(0).name().equals("Eva") , "friends both ways");
         }
+        for (int i = 0; i < 100 && !(md.direct(eveId) && me.direct(danId)); i++) {
+            md.tend();
+            me.tend();
+            Thread.sleep(50);
+        }
+        check(md.direct(eveId) && me.direct(danId), "a direct line");
+        md.chats();
+        long before = System.currentTimeMillis();
+        check(md.send(eveId, "straight over"), "sent");
+        for (int i = 0; i < 100 && (me.lines(danId).isEmpty() || !md.delivered(md.lines(eveId).get(0).id())); i++) {
+            Thread.sleep(10);
+        }
+        check(me.lines(danId).size() == 1 && md.delivered(md.lines(eveId).get(0).id()), "arrives and is confirmed");
+        System.out.println("direct message confirmed in " + (System.currentTimeMillis() - before) + " ms");
         var skin = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         byte[] friendKey = ann.publicKey();
         dev.rusting.Share.encodeKey(skin, friendKey);

@@ -11,45 +11,61 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Asking someone to be a friend knowing only their username. Their key is read
- * from their Minecraft skin, which only Mojang and they can change, and the
- * request is left in a box they watch. Before it is shown, the sender's own
- * skin has to carry the key that signed it.
+ * Asking someone to be a friend knowing only their username. The request is
+ * left in a box named after their account id, carrying our friend key and
+ * signed with our Mojang certificate; saying yes sends the same thing back.
  */
 public final class Requests {
-    /** How names and keys are looked up; both block, and return null when unknown. */
+    /** Looking players up; blocks, and returns null when unknown. */
     public interface Directory {
         Profile byName(String name);
 
         Profile byId(UUID id);
     }
 
-    /** @param key null if this player has not let others add them */
-    public record Profile(UUID id, String name, byte[] key) {
+    public record Profile(UUID id, String name) {
+    }
+
+    /** A signature, with the certificate that says whose it is. */
+    public record Proof(long expires, byte[] key, byte[] keySignature, byte[] signature) {
+    }
+
+    public interface Papers {
+        /** Null if this account's certificate cannot be had. */
+        Proof sign(byte[] message);
+
+        boolean genuine(UUID who, byte[] message, Proof proof);
     }
 
     /** Someone asking to be your friend. */
     public record Incoming(UUID id, String name, byte[] key) {
     }
 
+    private static final int ASK = 1, YES = 2;
     private static final int SLOTS = 4;
     private static final int MOST = 8;
+    private static final long DAY = 86_400;
 
     private final Social social;
     private final Messenger messenger;
     private final Directory directory;
+    private final Papers papers;
     private final Map<UUID, Incoming> incoming = new ConcurrentHashMap<>();
-    /** when a box last failed to prove itself; their skin may just not be up yet */
-    private final Map<String, Long> refused = new ConcurrentHashMap<>();
+    /** when a box last failed to prove itself */
+    private final Map<UUID, Long> refused = new ConcurrentHashMap<>();
     private final List<String> typed = new ArrayList<>();
+    private final Object wake = new Object();
     private volatile String note = "";
+    private volatile long watchedUntil;
+    private volatile boolean owed;
     private long looked;
     private long left;
 
-    public Requests(Social social, Messenger messenger, Directory directory) {
+    public Requests(Social social, Messenger messenger, Directory directory, Papers papers) {
         this.social = social;
         this.messenger = messenger;
         this.directory = directory;
+        this.papers = papers;
     }
 
     public String note() {
@@ -72,13 +88,13 @@ public final class Requests {
         synchronized (typed) {
             typed.add(wanted);
         }
+        nudge();
     }
 
     public void accept(UUID id) {
         Incoming asker = incoming.remove(id);
         if (asker != null) {
-            social.addFriend(asker.id(), asker.name(), asker.key());
-            messenger.accepted(asker.id());
+            befriend(asker);
             note = "You and " + asker.name() + " are now friends.";
         }
     }
@@ -90,21 +106,54 @@ public final class Requests {
         }
     }
 
+    /** Called while a page listing requests is on screen, to look more often. */
+    public void watch() {
+        watchedUntil = System.currentTimeMillis() + 3_000;
+    }
+
+    public void start(List<java.net.InetSocketAddress> entry) {
+        Thread thread = new Thread(() -> {
+            while (true) {
+                try (Dht dht = new Dht(entry)) {
+                    while (true) {
+                        round(dht, System.currentTimeMillis() / 1000);
+                        synchronized (wake) {
+                            wake.wait(2_000);
+                        }
+                    }
+                } catch (InterruptedException stop) {
+                    return;
+                } catch (IOException | GeneralSecurityException | RuntimeException e) {
+                    try {
+                        Thread.sleep(10_000);
+                    } catch (InterruptedException stop) {
+                        return;
+                    }
+                }
+            }
+        }, "rusting-requests");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     public void round(Dht dht, long now) throws IOException, GeneralSecurityException {
-        boolean sent = false;
         String name;
         while ((name = nextTyped()) != null) {
             ask(name);
-            sent = true;
         }
-        if (sent || now - left >= 60) {
+        if (owed || now - left >= 60) {
+            owed = false;
             left = now;
-            for (Map.Entry<UUID, byte[]> to : social.asked().entrySet()) {
-                leave(dht, to.getValue(), now);
+            for (UUID to : social.asked().keySet()) {
+                leave(dht, to, ASK, now);
+            }
+            for (Map.Entry<UUID, Long> to : social.answers().entrySet()) {
+                if (now - to.getValue() < DAY) {
+                    leave(dht, to.getKey(), YES, now);
+                }
             }
         }
-        // only those who can be found have anything waiting for them
-        if (social.findable() && now - looked >= 20) {
+        if (now - looked >= (System.currentTimeMillis() < watchedUntil ? 6 : 20)) {
             looked = now;
             look(dht, now);
         }
@@ -122,65 +171,127 @@ public final class Requests {
             note = "No player called " + name + " was found.";
         } else if (them.id().equals(social.self())) {
             note = "That is you.";
-        } else if (social.friends().containsKey(them.id())) {
+        } else if (social.friends().containsKey(them.id()) && social.keys().containsKey(them.id())) {
             note = them.name() + " is already your friend.";
-        } else if (them.key() == null) {
-            note = them.name() + " has not switched on 'Add me by name' yet.";
         } else if (incoming.containsKey(them.id())) {
             accept(them.id());
+        } else if (papers.sign(new byte[1]) == null) {
+            note = "Your account's certificate could not be read. Restart the game signed in and try again.";
         } else {
-            social.ask(them.id(), them.name(), them.key());
-            // they check our skin before showing the request, so it must carry our key
-            social.findable(true);
-            note = "Request sent to " + them.name() + ". It can take a few minutes.";
+            social.ask(them.id(), them.name());
+            owed = true;
+            note = "Request sent to " + them.name() + ". They see it when they are next playing.";
         }
     }
 
-    private void leave(Dht dht, byte[] them, long now) throws IOException, GeneralSecurityException {
-        ByteBuffer plain = ByteBuffer.allocate(64);
-        plain.putLong(social.self().getMostSignificantBits()).putLong(social.self().getLeastSignificantBits()).putLong(now);
-        byte[] seal = Keys.channel(social.identity(), them, label(social.publicKey())).seal();
-        byte[] sealed = Keys.seal(seal, java.util.Arrays.copyOf(plain.array(), plain.position()));
+    private void befriend(Incoming who) {
+        social.addFriend(who.id(), who.name(), who.key());
+        social.answer(who.id(), System.currentTimeMillis() / 1000);
+        owed = true;
+        nudge();
+    }
+
+    private static byte[] statement(int kind, UUID from, UUID to, byte[] friendKey, long time) {
+        byte[] context = "rusting-friend-v1".getBytes(StandardCharsets.US_ASCII);
+        return ByteBuffer.allocate(context.length + 73).put(context).put((byte) kind)
+                .putLong(from.getMostSignificantBits()).putLong(from.getLeastSignificantBits())
+                .putLong(to.getMostSignificantBits()).putLong(to.getLeastSignificantBits())
+                .put(friendKey).putLong(time).array();
+    }
+
+    private static byte[] box(UUID owner) {
+        return ByteBuffer.allocate(16).putLong(owner.getMostSignificantBits())
+                .putLong(owner.getLeastSignificantBits()).array();
+    }
+
+    /** Too big for one note, so who and what go in one and the signature in another. */
+    private void leave(Dht dht, UUID to, int kind, long now) throws IOException, GeneralSecurityException {
+        Proof proof = papers.sign(statement(kind, social.self(), to, social.publicKey(), now));
+        if (proof == null) {
+            return;
+        }
+        ByteBuffer who = ByteBuffer.allocate(1000);
+        who.put((byte) kind).putLong(social.self().getMostSignificantBits())
+                .putLong(social.self().getLeastSignificantBits()).put(social.publicKey()).putLong(now)
+                .putLong(proof.expires()).putShort((short) proof.key().length).put(proof.key())
+                .putShort((short) proof.keySignature().length).put(proof.keySignature());
+        ByteBuffer signed = ByteBuffer.allocate(600);
+        signed.putLong(now).putShort((short) proof.signature().length).put(proof.signature());
         int slot = Math.floorMod(social.self().hashCode(), SLOTS);
-        dht.put(Keys.inbox(them, slot), System.currentTimeMillis(), Keys.join(social.publicKey(), sealed));
+        dht.put(Keys.inbox(box(to), slot), System.currentTimeMillis(), java.util.Arrays.copyOf(who.array(), who.position()));
+        dht.put(Keys.inbox(box(to), slot + SLOTS), System.currentTimeMillis(),
+                java.util.Arrays.copyOf(signed.array(), signed.position()));
     }
 
     private void look(Dht dht, long now) throws IOException, GeneralSecurityException {
         for (int slot = 0; slot < SLOTS; slot++) {
-            Dht.Note found = dht.get(Keys.inbox(social.publicKey(), slot).publicKey());
-            if (found == null || found.value().length < 60) {
+            Dht.Note found = dht.get(Keys.inbox(box(social.self()), slot).publicKey());
+            if (found == null) {
                 continue;
             }
-            byte[] key = java.util.Arrays.copyOf(found.value(), 32);
-            byte[] seal = Keys.channel(social.identity(), key, label(key)).seal();
-            byte[] plain = Keys.open(seal, java.util.Arrays.copyOfRange(found.value(), 32, found.value().length));
-            if (plain == null || plain.length < 24) {
-                continue;
-            }
-            ByteBuffer in = ByteBuffer.wrap(plain);
-            UUID id = new UUID(in.getLong(), in.getLong());
-            if (Math.abs(now - in.getLong()) > 86_400 || social.friends().containsKey(id) || social.ignored(id)
-                    || incoming.containsKey(id) || incoming.size() >= MOST) {
-                continue;
-            }
-            String mark = id + java.util.HexFormat.of().formatHex(key);
-            if (now - refused.getOrDefault(mark, 0L) < 300) {
-                continue;
-            }
-            Profile who = directory.byId(id);
-            if (who != null && who.key() != null && java.util.Arrays.equals(who.key(), key)) {
-                incoming.put(id, new Incoming(id, who.name(), key));
-                messenger.requested(who.name());
-            } else if (who != null) {
-                if (refused.size() > 256) {
-                    refused.clear();
-                }
-                refused.put(mark, now);
+            try {
+                read(dht, slot, ByteBuffer.wrap(found.value()), now);
+            } catch (java.nio.BufferUnderflowException broken) {
+                // anyone can write here
             }
         }
     }
 
-    private static byte[] label(byte[] sender) {
-        return Keys.join("request".getBytes(StandardCharsets.US_ASCII), sender);
+    private void read(Dht dht, int slot, ByteBuffer in, long now) throws IOException, GeneralSecurityException {
+        int kind = in.get();
+        UUID from = new UUID(in.getLong(), in.getLong());
+        byte[] friendKey = take(in, 32);
+        long time = in.getLong();
+        if (from.equals(social.self()) || Math.abs(now - time) > DAY || now - refused.getOrDefault(from, 0L) < 30) {
+            return;
+        }
+        boolean friend = social.friends().containsKey(from) && social.keys().containsKey(from);
+        boolean wanted = kind == ASK ? !friend && !social.ignored(from) && !incoming.containsKey(from)
+                && incoming.size() < MOST : kind == YES && social.asked().containsKey(from);
+        if (!wanted) {
+            return;
+        }
+        long expires = in.getLong();
+        byte[] key = take(in, in.getShort() & 0xffff);
+        byte[] keySignature = take(in, in.getShort() & 0xffff);
+        Dht.Note rest = dht.get(Keys.inbox(box(social.self()), slot + SLOTS).publicKey());
+        if (rest == null) {
+            return;
+        }
+        ByteBuffer signed = ByteBuffer.wrap(rest.value());
+        if (signed.getLong() != time) {
+            return;
+        }
+        Proof proof = new Proof(expires, key, keySignature, take(signed, signed.getShort() & 0xffff));
+        Profile who = papers.genuine(from, statement(kind, from, social.self(), friendKey, time), proof)
+                ? directory.byId(from) : null;
+        if (who == null) {
+            refused.put(from, now);
+        } else if (kind == YES) {
+            social.addFriend(from, who.name(), friendKey);
+            note = who.name() + " accepted your request.";
+            messenger.announce(note);
+        } else if (social.asked().containsKey(from)) {
+            // we had each asked the other
+            befriend(new Incoming(from, who.name(), friendKey));
+        } else {
+            incoming.put(from, new Incoming(from, who.name(), friendKey));
+            messenger.announce(who.name() + " wants to be friends");
+        }
+    }
+
+    private static byte[] take(ByteBuffer in, int length) {
+        if (length > in.remaining()) {
+            throw new java.nio.BufferUnderflowException();
+        }
+        byte[] out = new byte[length];
+        in.get(out);
+        return out;
+    }
+
+    private void nudge() {
+        synchronized (wake) {
+            wake.notifyAll();
+        }
     }
 }

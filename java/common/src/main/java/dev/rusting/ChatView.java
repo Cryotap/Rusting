@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 public final class ChatView {
     public static final int SEND = 104;
     private static final int NEW_GROUP = 101, CHATS = 102, REQUESTS = 103, SOUND = 105, MAKE_GROUP = 106,
-            LEAVE = 107, ADD = 109, FINDABLE = 110;
+            LEAVE = 107, ADD = 109;
     private static final int SELECT = 128, PICK = 160, ACCEPT = 192, DECLINE = 208;
     private static final int LINES = 14;
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
@@ -28,7 +28,6 @@ public final class ChatView {
     private final Social social;
     private final Messenger messenger;
     private final Requests requests;
-    private final Share share;
     private int tab;
     private UUID selected;
     private final Set<UUID> picked = new LinkedHashSet<>();
@@ -37,11 +36,10 @@ public final class ChatView {
     private List<UUID> friends = List.of();
     private List<UUID> askers = List.of();
 
-    ChatView(Social social, Messenger messenger, Requests requests, Share share) {
+    ChatView(Social social, Messenger messenger, Requests requests) {
         this.social = social;
         this.messenger = messenger;
         this.requests = requests;
-        this.share = share;
     }
 
     void write(Bridge bridge, boolean allowed) {
@@ -53,10 +51,9 @@ public final class ChatView {
             selected = chats.isEmpty() ? null : chats.get(0);
         }
         out.put((byte) tab);
-        out.put((byte) ((messenger.sound() ? 1 : 0) | (social.findable() ? 2 : 0) | (allowed ? 0 : 4)));
-        String note = tab != 1 ? "" : social.findable() && share.defaultSkin()
-                ? "Adding by name needs a custom skin; the default skins cannot carry it." : requests.note();
-        bridge.putString(note);
+        out.put((byte) ((messenger.sound() ? 1 : 0) | (allowed ? 0 : 4)));
+        requests.watch();
+        bridge.putString(requests.note());
         Map<UUID, Boolean> online = social.rows().stream()
                 .collect(Collectors.toMap(Social.Row::id, r -> r.world() != null));
         out.put((byte) all.size());
@@ -69,8 +66,9 @@ public final class ChatView {
         }
         out.put((byte) (selected == null ? 255 : chats.indexOf(selected)));
         Messenger.Chat open = selected == null ? null : messenger.chat(selected);
-        bridge.putString(open == null || !open.group() ? ""
-                : open.members.stream().map(Messenger.Member::name).collect(Collectors.joining(", ")));
+        bridge.putString(open == null ? "" : open.group()
+                ? open.members.stream().map(Messenger.Member::name).collect(Collectors.joining(", "))
+                : messenger.direct(selected) ? "Connected: arrives at once" : "Connecting: may take a minute");
         List<Messenger.Line> lines = open == null ? List.of() : messenger.lines(selected);
         lines = lines.subList(Math.max(0, lines.size() - LINES), lines.size());
         out.put((byte) lines.size());
@@ -132,8 +130,6 @@ public final class ChatView {
         } else if (code == ADD) {
             requests.add(typed);
             return true;
-        } else if (code == FINDABLE) {
-            social.findable(!social.findable());
         } else if (code >= SELECT && code < SELECT + chats.size() && code < PICK) {
             selected = chats.get(code - SELECT);
             return true;

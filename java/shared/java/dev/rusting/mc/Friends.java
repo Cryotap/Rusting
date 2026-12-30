@@ -52,6 +52,7 @@ final class Friends {
             if (social == null) {
                 var user = mc.getUser();
                 social = client.friends(FabricLoader.getInstance().getGameDir(), user.getProfileId(), user.getName());
+                certificate(mc, client);
             }
             listen(mc, client);
             guard(mc, client);
@@ -63,6 +64,16 @@ final class Friends {
                 social.open(null);
             }
         });
+    }
+
+    /** Lets friend requests be signed as this account. */
+    private static void certificate(Minecraft mc, Client client) {
+        var pair = mc.getProfileKeyPairManager().prepareKeyPair();
+        client.playerKeys(() -> pair.getNow(java.util.Optional.empty()).map(keys -> {
+            var data = keys.publicKey().data();
+            return new dev.rusting.p2p.Certificates.Own(data.expiresAt().toEpochMilli(), data.key().getEncoded(),
+                    data.keySignature(), keys.privateKey());
+        }).orElse(null));
     }
 
     /** Anyone else in the world, or about to be, turns the bannable features off. */
@@ -192,13 +203,7 @@ final class Friends {
         List<Social.Row> rows = social.rows();
         // codes are in blocks of sixteen, one for each row
         int row = code & 15;
-        if (code == 40) {
-            mc.keyboardHandler.setClipboard(social.code());
-            social.note("Your code is copied. Send it to your friend.");
-        } else if (code == 41) {
-            social.note(social.add(mc.keyboardHandler.getClipboard()));
-            admitAllowed();
-        } else if (code == 42) {
+        if (code == 42) {
             toggle(mc);
         } else if (code >= 48 && code < 96 && row < rows.size()) {
             Social.Row friend = rows.get(row);
