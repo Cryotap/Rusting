@@ -170,6 +170,9 @@ public final class Social {
         keys.remove(id);
         blocked.remove(id);
         online.remove(id);
+        Map<UUID, String> asked = read("asked.txt");
+        asked.remove(id);
+        save("asked.txt", asked);
         try {
             write("friends.txt", friends);
             write("friend-keys.txt", keys);
@@ -196,6 +199,110 @@ public final class Social {
         Set<UUID> allowed = new HashSet<>(friends().keySet());
         allowed.removeAll(blocked);
         return allowed;
+    }
+
+    // shared with chat and friend requests
+
+    public UUID publicId() {
+        return self;
+    }
+
+    UUID self() {
+        return self;
+    }
+
+    String name() {
+        return name;
+    }
+
+    Keys.Identity identity() {
+        return me;
+    }
+
+    byte[] publicKey() {
+        return me.publicKey();
+    }
+
+    void addFriend(UUID id, String friend, byte[] key) {
+        Map<UUID, String> friends = friends();
+        friends.put(id, friend);
+        Map<UUID, String> keys = read("friend-keys.txt");
+        keys.put(id, HexFormat.of().formatHex(key));
+        Map<UUID, String> asked = read("asked.txt");
+        asked.remove(id);
+        Map<UUID, String> ignored = read("ignored.txt");
+        ignored.remove(id);
+        try {
+            write("friends.txt", friends);
+            write("friend-keys.txt", keys);
+            write("asked.txt", asked);
+            write("ignored.txt", ignored);
+        } catch (IOException e) {
+            note = "Could not save your friend list.";
+        }
+        nudge();
+    }
+
+    /** People you have asked, by name, who have not answered: "key:name". */
+    Map<UUID, byte[]> asked() {
+        Map<UUID, byte[]> keys = new LinkedHashMap<>();
+        read("asked.txt").forEach((id, line) -> {
+            if (line.length() > 65 && line.charAt(64) == ':') {
+                keys.put(id, HexFormat.of().parseHex(line.substring(0, 64)));
+            }
+        });
+        return keys;
+    }
+
+    void ask(UUID id, String friend, byte[] key) {
+        Map<UUID, String> asked = read("asked.txt");
+        asked.put(id, HexFormat.of().formatHex(key) + ":" + friend);
+        save("asked.txt", asked);
+    }
+
+    /** They said yes; only counts if you did ask. */
+    void accepted(UUID id) {
+        String line = read("asked.txt").get(id);
+        byte[] key = asked().get(id);
+        if (key != null) {
+            addFriend(id, line.substring(65), key);
+        }
+    }
+
+    boolean ignored(UUID id) {
+        return read("ignored.txt").containsKey(id);
+    }
+
+    void ignore(UUID id) {
+        Map<UUID, String> ignored = read("ignored.txt");
+        ignored.put(id, "no");
+        save("ignored.txt", ignored);
+    }
+
+    private void save(String file, Map<UUID, String> lines) {
+        try {
+            write(file, lines);
+        } catch (IOException e) {
+            note = "Could not save that.";
+        }
+    }
+
+    /** Whether others may add you by username, which puts your key in your skin. */
+    public boolean findable() {
+        return read("findable.txt").containsKey(self);
+    }
+
+    public void findable(boolean on) {
+        Map<UUID, String> list = new LinkedHashMap<>();
+        if (on) {
+            list.put(self, "yes");
+        }
+        save("findable.txt", list);
+    }
+
+    /** The key to write into your skin, or null to leave it out. */
+    public byte[] published() {
+        return findable() ? me.publicKey().clone() : null;
     }
 
     /** The world to offer friends, or null to stop offering it. */
@@ -229,11 +336,11 @@ public final class Social {
         write("blocked.txt", list);
     }
 
-    private Map<UUID, String> friends() {
+    Map<UUID, String> friends() {
         return read("friends.txt");
     }
 
-    private Map<UUID, byte[]> keys() {
+    Map<UUID, byte[]> keys() {
         Map<UUID, byte[]> keys = new LinkedHashMap<>();
         read("friend-keys.txt").forEach((id, hex) -> {
             if (hex.length() == 64) {
@@ -263,7 +370,7 @@ public final class Social {
         return out;
     }
 
-    private void write(String file, Map<UUID, String> lines) throws IOException {
+    private synchronized void write(String file, Map<UUID, String> lines) throws IOException {
         StringBuilder text = new StringBuilder();
         lines.forEach((id, value) -> text.append(plain(id)).append('\t').append(value).append('\n'));
         // written aside and swapped in, so a crash cannot leave half a list

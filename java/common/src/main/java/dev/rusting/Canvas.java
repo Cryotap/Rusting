@@ -15,6 +15,9 @@ public interface Canvas {
 
     default void action(int code) {}
 
+    /** Somewhere to type: 1 a message, 2 a username. */
+    default void field(int kind, int x, int y, int width) {}
+
     /** Show the player a web page. */
     default void link(String url) {}
 

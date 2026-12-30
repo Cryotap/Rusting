@@ -1,5 +1,6 @@
 package dev.rusting.mc;
 
+import dev.rusting.ChatView;
 import dev.rusting.Client;
 import dev.rusting.Hosting;
 import dev.rusting.p2p.Presence;
@@ -12,6 +13,8 @@ import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.HttpUtil;
 
 import java.net.InetAddress;
@@ -21,15 +24,20 @@ import java.util.List;
 /** What the friends page does to the game: open the world, or join one. */
 final class Friends {
     private static Social social;
+    private static Client core;
+    private static boolean allowed = true;
+    private static int age;
     /** Set while we wait for the router to tell us our address. */
     private static boolean opening;
 
     static void register(Client client) {
+        core = client;
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (social == null) {
                 var user = mc.getUser();
                 social = client.friends(FabricLoader.getInstance().getGameDir(), user.getProfileId(), user.getName());
             }
+            listen(mc, client);
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             opening = false;
@@ -37,6 +45,58 @@ final class Friends {
                 social.open(null);
             }
         });
+    }
+
+    /** Says so when something has arrived, and keeps to the account's chat setting. */
+    private static void listen(Minecraft mc, Client client) {
+        ChatView chat = client.chat();
+        if (chat == null) {
+            return;
+        }
+        // asked now and then, not every tick
+        if (age++ % 100 == 0) {
+            //#if >=26.1
+            //- allowed = mc.computeChatAbilities().canSendMessages();
+            //#else
+            allowed = mc.getChatStatus().isChatAllowed(mc.isLocalServer());
+            //#endif
+            client.chatAllowed(allowed);
+        }
+        if (chat.takeArrived() > 0 && allowed) {
+            client.flash(chat.newest());
+            pop(mc, chat, 1.6f);
+        }
+    }
+
+    private static void pop(Minecraft mc, ChatView chat, float pitch) {
+        if (chat.sound()) {
+            //#if >=26.4
+            //- mc.getSoundManager().play(SimpleSoundInstance.forUI(
+                    //- net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.ITEM_PICKUP),
+                    //- pitch, 1f));
+            //#else
+            mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ITEM_PICKUP, pitch));
+            //#endif
+        }
+    }
+
+    /** A button on the messages page, with whatever has been typed. */
+    static void chat(Minecraft mc, Typing typing, int code) {
+        ChatView chat = core.chat();
+        if (chat == null) {
+            return;
+        }
+        int box = code == ChatView.SEND ? Typing.MESSAGE : Typing.USERNAME;
+        if (chat.action(code, typing.text(box))) {
+            // switching conversation or tab drops a half written line rather than misdirect it
+            if (code == ChatView.SEND) {
+                typing.clear(Typing.MESSAGE);
+                pop(mc, chat, 2f);
+            } else {
+                typing.clear(Typing.MESSAGE);
+                typing.clear(Typing.USERNAME);
+            }
+        }
     }
 
     static void action(Minecraft mc, Screen screen, int code) {

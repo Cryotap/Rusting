@@ -3,15 +3,18 @@ package dev.rusting.mc;
 import dev.rusting.Client;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.SpriteIconButton;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 
-/** A small square button beside the game menu that opens the friends page. */
+/** Small square buttons beside the game menu for friends and messages. */
 final class PauseButton {
     static void register(Client client) {
         ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
@@ -28,17 +31,34 @@ final class PauseButton {
             if (top == null) {
                 return;
             }
-            SpriteIconButton button = SpriteIconButton.builder(Component.literal("Friends"), pressed -> {
+            int x = top.getX() + top.getWidth() + 4;
+            SpriteIconButton friends = square("Friends", "friends", pressed -> {
                 client.openFriends();
-                //#if >=26.2
-                //- mc.gui.setScreen(new RustingScreen(screen));
-                //#else
-                mc.setScreen(new RustingScreen(screen));
-                //#endif
-            }, true).width(20).sprite(ResourceLocation.fromNamespaceAndPath("rusting", "friends"), 15, 15).build();
-            button.setX(top.getX() + top.getWidth() + 4);
-            button.setY(top.getY());
-            widgets.add(button);
+                show(mc, screen);
+            });
+            friends.setX(x);
+            friends.setY(top.getY());
+            widgets.add(friends);
+            SpriteIconButton chat = square("Messages", "chat", pressed -> {
+                client.openChat();
+                show(mc, screen);
+            });
+            chat.setX(x);
+            chat.setY(top.getY() + 24);
+            widgets.add(chat);
         });
+    }
+
+    private static SpriteIconButton square(String label, String sprite, Button.OnPress pressed) {
+        return SpriteIconButton.builder(Component.literal(label), pressed, true)
+                .width(20).sprite(ResourceLocation.fromNamespaceAndPath("rusting", sprite), 15, 15).build();
+    }
+
+    private static void show(Minecraft mc, Screen parent) {
+        //#if >=26.2
+        //- mc.gui.setScreen(new RustingScreen(parent));
+        //#else
+        mc.setScreen(new RustingScreen(parent));
+        //#endif
     }
 }

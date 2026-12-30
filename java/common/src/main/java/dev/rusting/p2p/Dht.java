@@ -39,6 +39,8 @@ public final class Dht implements AutoCloseable {
     private final DatagramSocket socket;
     private final List<InetSocketAddress> entry;
     private final byte[] self = new byte[20];
+    /** where each box was found last time, so the next look starts there */
+    private final Map<BigInteger, List<InetSocketAddress>> near = new HashMap<>();
     private int transaction;
 
     public Dht(List<InetSocketAddress> entry) throws IOException {
@@ -101,6 +103,7 @@ public final class Dht implements AutoCloseable {
         TreeMap<BigInteger, Node> answered = new TreeMap<>();
         java.util.Set<InetSocketAddress> asked = new java.util.HashSet<>();
         List<InetSocketAddress> next = new ArrayList<>(entry);
+        next.addAll(near.getOrDefault(goal, List.of()));
         for (int round = 0; round < 16 && !next.isEmpty(); round++) {
             Map<Integer, Node> waiting = new HashMap<>();
             for (InetSocketAddress address : next) {
@@ -143,7 +146,12 @@ public final class Dht implements AutoCloseable {
                     .filter(e -> !asked.contains(e.getValue()) && (edge == null || e.getKey().compareTo(edge) < 0))
                     .limit(8).map(Map.Entry::getValue).toList();
         }
-        return answered.values().stream().limit(8).toList();
+        List<Node> closest = answered.values().stream().limit(8).toList();
+        if (near.size() > 256) {
+            near.clear();
+        }
+        near.put(goal, closest.stream().map(Node::address).toList());
+        return closest;
     }
 
     private static boolean routable(InetAddress ip) {
@@ -174,7 +182,12 @@ public final class Dht implements AutoCloseable {
     private void collect(Map<Integer, Node> waiting, Reply reply) throws IOException {
         long until = System.nanoTime() + 1_200_000_000L;
         byte[] buffer = new byte[2048];
+        int most = waiting.size();
         while (!waiting.isEmpty()) {
+            // once nearly all have answered, the stragglers get only a moment more
+            if (waiting.size() <= most / 4) {
+                until = Math.min(until, System.nanoTime() + 200_000_000L);
+            }
             long left = (until - System.nanoTime()) / 1_000_000;
             if (left <= 0) {
                 return;

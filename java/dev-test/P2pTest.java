@@ -74,6 +74,91 @@ public final class P2pTest {
             b.round(dht, now + 2);
             check(b.rows().get(0).world() == null, "closed again");
         }
+        // messages: sent, shown once, confirmed
+        var ma = new dev.rusting.p2p.Messenger(a, root.resolve("a"));
+        var mb = new dev.rusting.p2p.Messenger(b, root.resolve("b"));
+        try (Dht dht = new Dht(entry)) {
+            ma.chats();
+            mb.chats();
+            check(ma.send(benId, "hi \u00a7c there\n"), "queued");
+            check(!ma.delivered(ma.lines(benId).get(0).id()), "not yet");
+            ma.round(dht);
+            mb.round(dht);
+            mb.round(dht);
+            check(mb.lines(annId).size() == 1 && mb.lines(annId).get(0).text().equals("hi  c there"), "arrives once, cleaned");
+            check(mb.takeArrived() == 1 && mb.chat(annId).unread == 1, "counted");
+            ma.round(dht);
+            check(ma.delivered(ma.lines(benId).get(0).id()), "confirmed");
+            check(!ma.send(benId, "   "), "nothing to say");
+            check(new dev.rusting.p2p.Messenger(b, root.resolve("b")).chats().get(0).lines.size() == 1, "kept");
+        }
+        // a group of three, where two of them are not friends with each other
+        var catId = java.util.UUID.randomUUID();
+        var c = new dev.rusting.p2p.Social(root.resolve("c"), catId, "Cat", id -> null);
+        a.add(c.code());
+        c.add(a.code());
+        var mc = new dev.rusting.p2p.Messenger(c, root.resolve("c"));
+        try (Dht dht = new Dht(entry)) {
+            var group = ma.createGroup(List.of(benId, catId));
+            check(group != null && ma.createGroup(List.of(benId)) == null, "needs two friends");
+            ma.round(dht);
+            mb.round(dht);
+            mc.round(dht);
+            check(mb.chat(group) != null && mc.chat(group).members.size() == 3, "invited");
+            check(mc.send(group, "all here?"), "group send");
+            mc.round(dht);
+            mb.round(dht);
+            ma.round(dht);
+            check(mb.lines(group).size() == 1 && ma.lines(group).size() == 1, "everyone hears");
+            mb.leave(group);
+            mb.round(dht);
+            ma.round(dht);
+            check(ma.chat(group).members.size() == 2, "left");
+        }
+        // friend request by name, checked against the key in the sender's skin
+        var danId = java.util.UUID.randomUUID();
+        var eveId = java.util.UUID.randomUUID();
+        var d = new dev.rusting.p2p.Social(root.resolve("d"), danId, "Dan", id -> null);
+        var e = new dev.rusting.p2p.Social(root.resolve("e"), eveId, "Eva", id -> null);
+        var md = new dev.rusting.p2p.Messenger(d, root.resolve("d"));
+        var me = new dev.rusting.p2p.Messenger(e, root.resolve("e"));
+        var socials = Map.of(danId, d, eveId, e);
+        var names = Map.of(danId, "Dan", eveId, "Eva");
+        var directory = new dev.rusting.p2p.Requests.Directory() {
+            public dev.rusting.p2p.Requests.Profile byName(String name) {
+                return names.entrySet().stream().filter(x -> x.getValue().equals(name)).findFirst()
+                        .map(x -> byId(x.getKey())).orElse(null);
+            }
+
+            public dev.rusting.p2p.Requests.Profile byId(java.util.UUID id) {
+                return new dev.rusting.p2p.Requests.Profile(id, names.get(id), socials.get(id).published());
+            }
+        };
+        var rd = new dev.rusting.p2p.Requests(d, md, directory);
+        var re = new dev.rusting.p2p.Requests(e, me, directory);
+        try (Dht dht = new Dht(entry)) {
+            long now = System.currentTimeMillis() / 1000;
+            rd.add("Eva");
+            rd.round(dht, now);
+            check(rd.note().contains("has not switched on"), "needs their consent");
+            e.findable(true);
+            rd.add("Eva");
+            rd.round(dht, now);
+            re.round(dht, now);
+            check(re.incoming().size() == 1 && re.incoming().get(0).name().equals("Dan"), "request arrives");
+            check(e.rows().isEmpty(), "not friends until accepted");
+            re.accept(danId);
+            me.round(dht);
+            md.round(dht);
+            check(d.rows().size() == 1 && e.rows().size() == 1 && d.rows().get(0).name().equals("Eva") , "friends both ways");
+        }
+        var skin = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        byte[] friendKey = ann.publicKey();
+        dev.rusting.Share.encodeKey(skin, friendKey);
+        check(Arrays.equals(friendKey, dev.rusting.Share.decodeKey(skin)), "key survives the skin");
+        dev.rusting.Share.encodeKey(skin, null);
+        check(dev.rusting.Share.decodeKey(skin) == null && skin.getRGB(1, 1) == 0, "and can be taken out");
+
         check(Bencode.decode("d1:ai1ee".getBytes()) != null, "decodes");
         for (String bad : new String[] {"", "i1", "99999:a", "d1:a", "llllllllllllllllllee", "i1ei2e"}) {
             check(Bencode.decode(bad.getBytes()) == null, "refuses " + bad);

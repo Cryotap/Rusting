@@ -69,6 +69,10 @@ public final class Share {
     private final Map<UUID, Skin> skins = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile int version;
     private volatile int published = -1;
+    /** the friend key to carry in the skin, if the player wants to be findable */
+    private volatile byte[] key;
+    private volatile byte[] publishedKey;
+    private volatile boolean defaultSkin;
     private long fetchedAt;
     private long triedAt;
     private int wanted = -1;
@@ -172,14 +176,17 @@ public final class Share {
             triedAt = now - 55_000;
             return;
         }
-        if (token.isEmpty() || mask == published || now - triedAt < 60_000 || !uploading.compareAndSet(false, true)) {
+        byte[] carried = key;
+        boolean same = mask == published && java.util.Arrays.equals(carried, publishedKey);
+        if (token.isEmpty() || same || now - triedAt < 60_000 || !uploading.compareAndSet(false, true)) {
             return;
         }
         triedAt = now;
         worker.execute(() -> {
             try {
-                write(token, mask);
+                write(token, mask, carried);
                 published = mask;
+                publishedKey = carried;
             } catch (Throwable e) {
                 // tried again later; Throwable because some phone runtimes lack java.desktop
             } finally {
@@ -193,7 +200,7 @@ public final class Share {
         return notice.getAndSet(false);
     }
 
-    private void write(String token, int mask) throws Exception {
+    private void write(String token, int mask, byte[] carried) throws Exception {
         Map<String, String> auth = Map.of("Authorization", "Bearer " + token);
         String profile = new String(web.call("GET", PROFILE, auth, null), StandardCharsets.UTF_8);
         int capes = profile.indexOf("\"capes\"");
@@ -204,11 +211,13 @@ public final class Share {
                 continue;
             }
             BufferedImage image = skin(url);
+            defaultSkin = false;
             int had = decode(image);
-            if (had == mask) {
+            if (had == mask && java.util.Arrays.equals(decodeKey(image), carried)) {
                 return;
             }
             encode(image, mask);
+            encodeKey(image, carried);
             ByteArrayOutputStream png = new ByteArrayOutputStream();
             ImageIO.write(image, "png", png);
             String edge = "rusting" + Long.toHexString(System.nanoTime());
@@ -226,6 +235,7 @@ public final class Share {
             }
             return;
         }
+        defaultSkin = true;
         // a default skin has no file of its own to write into
     }
 
@@ -379,6 +389,90 @@ public final class Share {
         skin.setRGB(0, 0, mask == 0 ? 0 : MAGIC);
         skin.setRGB(1, 0, mask == 0 ? 0 : 0xff000000 | mask & 0xffff);
         skin.setRGB(2, 0, mask == 0 ? 0 : 0xff000000 | ~mask & 0xffff);
+    }
+
+    /** Includes this key in your skin from the next upload, or takes it out. */
+    public void carry(byte[] friendKey) {
+        if (!java.util.Arrays.equals(key, friendKey)) {
+            key = friendKey;
+            triedAt = 0;
+        }
+    }
+
+    /** Set when the skin has no file to write into, as with the default ones. */
+    public boolean defaultSkin() {
+        return defaultSkin;
+    }
+
+    /** Looks up a player by username; null if there is none. Blocks. */
+    public dev.rusting.p2p.Requests.Profile byName(String name) {
+        try {
+            String reply = text("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name);
+            String id = field(reply, "id");
+            return id == null || !id.matches("[0-9a-f]{32}") ? null : byId(new UUID(
+                    Long.parseUnsignedLong(id.substring(0, 16), 16), Long.parseUnsignedLong(id.substring(16), 16)));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A player's name and the friend key their skin carries, as Mojang has it now. Blocks. */
+    public dev.rusting.p2p.Requests.Profile byId(UUID id) {
+        try {
+            String reply = text(SESSION + id.toString().replace("-", ""));
+            String name = field(reply, "name");
+            String value = field(reply, "value");
+            if (name == null || !name.matches("\\w{1,16}")) {
+                return null;
+            }
+            byte[] found = null;
+            if (value != null) {
+                String textures = new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
+                Matcher url = Pattern.compile("\"SKIN\"\\s*:\\s*\\{\\s*\"url\"\\s*:\\s*\"([^\"]+)\"").matcher(textures);
+                if (url.find()) {
+                    found = decodeKey(skin(url.group(1)));
+                }
+            }
+            return new dev.rusting.p2p.Requests.Profile(id, name, found);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // a corner of the skin that is never drawn, below the cosmetics code
+    private static final int KEY_MARK = 0xff524b31;
+
+    /** The friend key written in a skin, or null. */
+    public static byte[] decodeKey(BufferedImage skin) {
+        if (skin.getRGB(0, 1) != KEY_MARK) {
+            return null;
+        }
+        byte[] out = new byte[32];
+        for (int i = 0; i < 32; i++) {
+            int pixel = 1 + i / 3;
+            out[i] = (byte) (skin.getRGB(pixel % 8, 1 + pixel / 8) >> (16 - 8 * (i % 3)));
+        }
+        return out;
+    }
+
+    /** Writes a 32 byte key, or clears it when null. */
+    public static void encodeKey(BufferedImage skin, byte[] friendKey) {
+        if (friendKey == null && skin.getRGB(0, 1) != KEY_MARK) {
+            return;
+        }
+        for (int pixel = 0; pixel <= 11; pixel++) {
+            int argb = 0;
+            if (friendKey != null && pixel == 0) {
+                argb = KEY_MARK;
+            } else if (friendKey != null) {
+                argb = 0xff000000;
+                for (int i = 0; i < 3; i++) {
+                    int at = (pixel - 1) * 3 + i;
+                    argb |= (at < 32 ? friendKey[at] & 0xff : 0) << (16 - 8 * i);
+                }
+            }
+            skin.setRGB(pixel % 8, 1 + pixel / 8, argb);
+        }
     }
 
     private String text(String url) throws Exception {

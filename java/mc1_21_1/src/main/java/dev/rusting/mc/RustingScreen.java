@@ -18,6 +18,7 @@ import java.net.URI;
 
 final class RustingScreen extends Screen {
     private final Screen parent;
+    private Typing typing;
 
     RustingScreen(Screen parent) {
         super(Component.literal("Rusting Client"));
@@ -25,8 +26,47 @@ final class RustingScreen extends Screen {
     }
 
     @Override
+    protected void init() {
+        if (typing == null) {
+            typing = new Typing(font);
+        }
+        for (var box : typing.boxes()) {
+            addWidget(box);
+        }
+    }
+
+    @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        RustingMod.client.menu(width, height, mouseX, mouseY, minecraft.level != null, new GameCanvas(graphics));
+        typing.begin();
+        RustingMod.client.menu(width, height, mouseX, mouseY, minecraft.level != null, new GameCanvas(graphics) {
+            @Override
+            public void field(int kind, int x, int y, int wide) {
+                if (typing.place(kind, x, y, wide)) {
+                    setFocused(typing.boxes()[kind - 1]);
+                    typing.boxes()[kind - 1].setFocused(true);
+                }
+            }
+        });
+        typing.draw(graphics, mouseX, mouseY, delta);
+    }
+
+    @Override
+    //#if >=1.21.9
+    //- public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        //- int key = event.key();
+    //#else
+    public boolean keyPressed(int key, int scan, int modifiers) {
+    //#endif
+        // enter and the keypad's enter
+        if ((key == 257 || key == 335) && typing.focused() != 0) {
+            run(typing.focused() == Typing.MESSAGE ? 104 : 109);
+            return true;
+        }
+        //#if >=1.21.9
+        //- return super.keyPressed(event);
+        //#else
+        return super.keyPressed(key, scan, modifiers);
+        //#endif
     }
 
     @Override
@@ -39,6 +79,13 @@ final class RustingScreen extends Screen {
         if (button != 0) {
     //#endif
             return false;
+        }
+        if (typing.over(x, y)) {
+            //#if >=1.21.9
+            //- return super.mouseClicked(event, doubled);
+            //#else
+            return super.mouseClicked(x, y, button);
+            //#endif
         }
         RustingMod.client.click((int) x, (int) y, minecraft.level != null, new dev.rusting.Canvas() {
             @Override
@@ -71,7 +118,13 @@ final class RustingScreen extends Screen {
             case Client.ACTION_OPTIONS -> minecraft.setScreen(new OptionsScreen(this, minecraft.options));
             case Client.ACTION_QUIT -> minecraft.stop();
             case Client.ACTION_CLOSE -> onClose();
-            default -> Friends.action(minecraft, this, code);
+            default -> {
+                if (code > 100) {
+                    Friends.chat(minecraft, typing, code);
+                } else {
+                    Friends.action(minecraft, this, code);
+                }
+            }
         }
     }
 

@@ -43,6 +43,7 @@ pub const HOST: i32 = 18;
 pub const ADMIT: i32 = 19;
 pub const UNHOST: i32 = 20;
 pub const FRIENDS: i32 = 21;
+pub const MESSAGES: i32 = 22;
 
 /// Value of `AUTH` once Mojang has accepted the session.
 pub const SIGNED_IN: u8 = 1;
@@ -226,7 +227,8 @@ impl Client {
                 self.menu.page = match r.u8()? {
                     0 => Page::Title,
                     1 => Page::Settings,
-                    _ => Page::Friends,
+                    2 => Page::Friends,
+                    _ => Page::Chat,
                 }
             }
             PEERS => {
@@ -356,6 +358,11 @@ impl Client {
                 out.raw(&[&[u8::from(host::admit(root, own, player, authenticated))]]);
             }
             UNHOST => unhost(),
+            MESSAGES => {
+                self.menu.chat = crate::chat::Chat::read(r)?;
+                // Java marks things read only while the page is up
+                out.raw(&[&[u8::from(self.menu.page == Page::Chat)]]);
+            }
             FRIENDS => {
                 self.menu.friends = menu::Friends::read(r)?;
             }

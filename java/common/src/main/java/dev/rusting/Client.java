@@ -188,6 +188,7 @@ public final class Client {
 
     public void menu(int width, int height, int mouseX, int mouseY, boolean inWorld, Canvas canvas) {
         sendFriends();
+        sendChat();
         // often enough that a purchase shows up while the menu is still open
         refreshShop(30_000);
         bridge.in.putInt(width).putInt(height).putInt(mouseX).putInt(mouseY)
@@ -204,11 +205,54 @@ public final class Client {
                 Path root = gameDir.toAbsolutePath().getParent();
                 social = new dev.rusting.p2p.Social(root, player, name, share::face);
                 social.start(dev.rusting.p2p.Dht.PUBLIC);
+                var messenger = new dev.rusting.p2p.Messenger(social, root);
+                var requests = new dev.rusting.p2p.Requests(social, messenger, new dev.rusting.p2p.Requests.Directory() {
+                    @Override
+                    public dev.rusting.p2p.Requests.Profile byName(String wanted) {
+                        return share.byName(wanted);
+                    }
+
+                    @Override
+                    public dev.rusting.p2p.Requests.Profile byId(UUID id) {
+                        return share.byId(id);
+                    }
+                });
+                messenger.start(dev.rusting.p2p.Dht.PUBLIC, requests);
+                chat = new ChatView(social, messenger, requests, share);
             } catch (IOException | java.security.GeneralSecurityException e) {
                 return null;
             }
         }
         return social;
+    }
+
+    private ChatView chat;
+    private boolean chatAllowed = true;
+
+    /** The messages page and everything behind it; null until the player is known. */
+    public ChatView chat() {
+        return chat;
+    }
+
+    /** Whether the account is allowed to chat at all, as Minecraft sees it. */
+    public void chatAllowed(boolean allowed) {
+        chatAllowed = allowed;
+    }
+
+    private void sendChat() {
+        if (chat != null) {
+            chat.write(bridge, chatAllowed);
+            ByteBuffer reply = bridge.send(Bridge.MESSAGES);
+            if (reply.hasRemaining() && reply.get() != 0) {
+                chat.shown();
+            }
+        }
+    }
+
+    public void openChat() {
+        sendShaders();
+        bridge.in.put((byte) 3);
+        bridge.send(Bridge.OPEN);
     }
 
     private void sendFriends() {
@@ -355,7 +399,9 @@ public final class Client {
         refreshShop(120_000);
         if (ticks % 20 == 0 && self != null) {
             // wait for the buyer list, or bought items would drop off the skin for a moment
-            if (share.loaded()) {
+            share.carry(social == null ? null : social.published());
+            // someone who wants to be found should not wait on the shop being reachable
+            if (share.loaded() || ticks > 600 && social != null && social.findable()) {
                 share.publish(token.get(), sharing ? mask : 0);
             }
             if (share.takeNotice()) {
@@ -527,7 +573,7 @@ public final class Client {
     /** A short note under the crosshair. */
     public void flash(String text) {
         flash = text;
-        flashTicks = 30;
+        flashTicks = 60;
     }
 
     private static void replay(ByteBuffer b, Canvas c) {
@@ -544,7 +590,8 @@ public final class Client {
                 case 3 -> c.gradient(b.getShort(), b.getShort(), b.getShort(), b.getShort(), b.getInt(), b.getInt());
                 case 4 -> c.item(b.get(), b.getShort(), b.getShort());
                 case 5 -> c.particle(b.getDouble(), b.getDouble(), b.getDouble(), b.getInt(), b.getFloat());
-                case 6 -> c.action(b.get());
+                case 6 -> c.action(b.get() & 255);
+                case 7 -> c.field(b.get(), b.getShort(), b.getShort(), b.getShort());
                 default -> {
                     return;
                 }

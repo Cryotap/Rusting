@@ -54,6 +54,7 @@ pub const GRADIENT: u8 = 3;
 pub const ITEM: u8 = 4;
 pub const PARTICLE: u8 = 5;
 pub const ACTION: u8 = 6;
+pub const FIELD: u8 = 7;
 
 /// Draw list. A command that would not fit is dropped whole.
 pub struct Writer<'a> {
@@ -134,6 +135,12 @@ impl<'a> Writer<'a> {
             &rgb.to_le_bytes(),
             &scale.to_le_bytes(),
         ]);
+    }
+
+    /// Somewhere for Java to put a text box: 1 a message, 2 a username.
+    pub fn field(&mut self, kind: u8, x: i32, y: i32, w: i32) {
+        let pos = Self::quad(x, y, w, 0);
+        self.raw(&[&[FIELD, kind], &pos[..6]]);
     }
 
     pub fn action(&mut self, code: u8) {

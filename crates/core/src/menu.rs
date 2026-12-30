@@ -1,5 +1,6 @@
 //! Title, sign-in and settings screens, laid out in GUI pixels.
 
+use crate::chat;
 use crate::theme::{self, accent};
 use crate::cosmetics;
 use crate::figure;
@@ -9,12 +10,12 @@ use crate::state::Config;
 use crate::thirdparty;
 use crate::wire::Writer;
 
-const INK: u32 = 0xfff4_efea;
-const MUTED: u32 = 0xff9c_9089;
-const FAINT: u32 = 0xff62_5853;
+pub(crate) const INK: u32 = 0xfff4_efea;
+pub(crate) const MUTED: u32 = 0xff9c_9089;
+pub(crate) const FAINT: u32 = 0xff62_5853;
 const WARN: u32 = 0xffff_6464;
-const GLASS: u32 = 0x14ff_ffff;
-const GLASS_HOT: u32 = 0x2aff_ffff;
+pub(crate) const GLASS: u32 = 0x14ff_ffff;
+pub(crate) const GLASS_HOT: u32 = 0x2aff_ffff;
 
 pub const OPEN_SINGLEPLAYER: u8 = 1;
 pub const OPEN_MULTIPLAYER: u8 = 2;
@@ -41,6 +42,7 @@ pub enum Page {
     Title,
     Settings,
     Friends,
+    Chat,
 }
 
 #[derive(Default)]
@@ -88,17 +90,18 @@ pub struct Screen {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Section {
+pub(crate) enum Section {
     Own(Tab),
     Mods,
 }
 
 #[derive(Clone, Copy)]
-enum Hit {
+pub(crate) enum Hit {
     Action(u8),
     Settings(Section),
     Home,
     Friends,
+    Chat,
     Gear(usize),
     Module(usize),
     Extern(usize),
@@ -115,19 +118,21 @@ struct Button {
 }
 
 /// 9x9 bitmaps, one row per entry, high bit on the left.
-type Icon = [u16; 9];
+pub(crate) type Icon = [u16; 9];
 const GRID: Icon = [0, 0x0ee, 0x0ee, 0x0ee, 0, 0x0ee, 0x0ee, 0x0ee, 0];
 const HAT: Icon = [0, 0x07c, 0x07c, 0x07c, 0x07c, 0x07c, 0x1ff, 0, 0];
 const PLAY: Icon = [0x040, 0x060, 0x070, 0x078, 0x07c, 0x078, 0x070, 0x060, 0x040];
 const GEAR: Icon = [0x010, 0x0ba, 0x07c, 0x0c6, 0x1c7, 0x0c6, 0x07c, 0x0ba, 0x010];
 const POWER: Icon = [0x010, 0x010, 0x054, 0x092, 0x111, 0x101, 0x082, 0x044, 0x038];
-const BACK: Icon = [0, 0x020, 0x040, 0x080, 0x1ff, 0x080, 0x040, 0x020, 0];
+pub(crate) const BACK: Icon = [0, 0x020, 0x040, 0x080, 0x1ff, 0x080, 0x040, 0x020, 0];
 const PEOPLE: Icon = [0, 0x0c6, 0x1ef, 0x0c6, 0, 0x0ee, 0x1ff, 0x1ff, 0];
+const BUBBLE: Icon = [0x0fe, 0x1ff, 0x1ff, 0x1ff, 0x1ff, 0x0fe, 0x030, 0x040, 0];
 const RETRY: Icon = [0, 0x07a, 0x086, 0x10e, 0x100, 0x101, 0x082, 0x07c, 0];
 
 pub struct Menu {
     pub page: Page,
     pub friends: Friends,
+    pub chat: chat::Chat,
     /// the friend whose settings are showing
     settings_of: Option<usize>,
     /// 0 off, 1 on, 2 Iris not installed
@@ -148,6 +153,7 @@ impl Default for Menu {
         Menu {
             page: Page::Title,
             friends: Friends::default(),
+            chat: chat::Chat::default(),
             settings_of: None,
             shaders: 2,
             owned: 0,
@@ -162,7 +168,7 @@ impl Default for Menu {
 }
 
 /// Rectangle with the corner pixels knocked off.
-fn pill(out: &mut Writer, x: i32, y: i32, w: i32, h: i32, argb: u32) {
+pub(crate) fn pill(out: &mut Writer, x: i32, y: i32, w: i32, h: i32, argb: u32) {
     out.rect(x + 2, y, w - 4, 1, argb);
     out.rect(x + 1, y + 1, w - 2, 1, argb);
     out.rect(x, y + 2, w, h - 4, argb);
@@ -170,7 +176,7 @@ fn pill(out: &mut Writer, x: i32, y: i32, w: i32, h: i32, argb: u32) {
     out.rect(x + 2, y + h - 1, w - 4, 1, argb);
 }
 
-fn icon(out: &mut Writer, shape: &Icon, x: i32, y: i32, argb: u32) {
+pub(crate) fn icon(out: &mut Writer, shape: &Icon, x: i32, y: i32, argb: u32) {
     for (row, bits) in shape.iter().enumerate() {
         for col in 0..9 {
             if bits & (0x100 >> col) != 0 {
@@ -198,13 +204,15 @@ impl Menu {
             }
         } else if self.page == Page::Friends {
             self.friends_page(&s, out);
+        } else if self.page == Page::Chat {
+            self.chat_page(&s, out);
         } else {
             self.settings(cfg, &s, out);
         }
     }
 
     /// Records the clickable area and says whether the mouse is over it.
-    fn area(&mut self, mouse: (i32, i32), x: i32, y: i32, w: i32, h: i32, hit: Hit) -> bool {
+    pub(crate) fn area(&mut self, mouse: (i32, i32), x: i32, y: i32, w: i32, h: i32, hit: Hit) -> bool {
         self.buttons.push(Button { x, y, w, h, hit });
         mouse.0 >= x && mouse.0 < x + w && mouse.1 >= y && mouse.1 < y + h
     }
@@ -260,7 +268,7 @@ impl Menu {
         out.text(s.w / 2, s.h - 10, FAINT, true, "Not approved by or associated with Mojang or Microsoft.");
     }
 
-    fn chip(&mut self, out: &mut Writer, s: &Screen, x: i32, y: i32, w: i32, label: &str, lit: bool, code: u8) {
+    pub(crate) fn chip(&mut self, out: &mut Writer, s: &Screen, x: i32, y: i32, w: i32, label: &str, lit: bool, code: u8) {
         let hot = self.area(s.mouse, x, y, w, 14, Hit::Action(code));
         pill(out, x, y, w, 14, if hot { GLASS_HOT } else { GLASS });
         out.text(x + w / 2, y + 3, if lit { accent() } else if hot { INK } else { MUTED }, true, label);
@@ -271,6 +279,10 @@ impl Menu {
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
         icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
         out.text(s.w / 2, 13, INK, true, "Friends");
+        let cx = s.w - 26;
+        let hot = self.area(s.mouse, cx, 8, 18, 18, Hit::Chat);
+        pill(out, cx, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+        icon(out, &BUBBLE, cx + 5, 13, if hot { accent() } else { MUTED });
 
         // taken out while drawing so the rows can be read and buttons added
         let friends = std::mem::take(&mut self.friends);
@@ -289,7 +301,7 @@ impl Menu {
         // everything below moves down when the note needs more than one line
         let extra = lines.len().saturating_sub(1) as i32 * 10;
         if friends.list.is_empty() {
-            out.text(s.w / 2, 70 + extra, MUTED, true, "Send a friend your code and paste theirs.");
+            out.text(s.w / 2, 70 + extra, MUTED, true, "Swap codes here, or add by username under Messages.");
         }
 
         let columns = if friends.list.len() > 4 && s.w >= 420 { 2 } else { 1 };
@@ -543,6 +555,10 @@ impl Menu {
                 self.page = Page::Friends;
                 (None, false)
             }
+            Some(Hit::Chat) => {
+                self.page = Page::Chat;
+                (None, false)
+            }
             Some(Hit::Home) if in_world => (Some(CLOSE), false),
             Some(Hit::Home) => {
                 self.page = Page::Title;
@@ -619,7 +635,7 @@ fn wordmark(cx: i32, y: i32, out: &mut Writer) {
 }
 
 /// Breaks text between words so no line is wider than `room` characters.
-fn wrap(text: &str, room: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, room: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {
@@ -627,7 +643,11 @@ fn wrap(text: &str, room: usize) -> Vec<String> {
                 line.push(' ');
                 line.push_str(word);
             }
-            _ => lines.push(word.to_string()),
+            _ => {
+                // a word too long for any line is cut into pieces
+                let letters: Vec<char> = word.chars().collect();
+                lines.extend(letters.chunks(room.max(1)).map(|piece| piece.iter().collect::<String>()));
+            }
         }
     }
     lines

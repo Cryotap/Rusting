@@ -58,6 +58,20 @@ public final class Keys {
         agreement.doPhase(KeyFactory.getInstance("X25519").generatePublic(new X509EncodedKeySpec(join(X25519, friend))), true);
         byte[] shared = agreement.generateSecret();
         byte[] seed = derive(shared, "rusting sign", from);
+        KeyPair pair = signer(seed);
+        return new Channel(pair.getPrivate(), raw(pair.getPublic()), derive(shared, "rusting seal", from));
+    }
+
+    /**
+     * A box anyone who knows {@code owner} can write to, used to ask to be
+     * friends. What is put in it proves itself; the box proves nothing.
+     */
+    public static Channel inbox(byte[] owner, int slot) throws GeneralSecurityException {
+        byte[] seed = derive(owner, "rusting inbox", new byte[] {(byte) slot});
+        return new Channel(signer(seed).getPrivate(), raw(signer(seed).getPublic()), new byte[0]);
+    }
+
+    private static KeyPair signer(byte[] seed) throws GeneralSecurityException {
         // Java has no "key from seed", but generating from a fixed source is the same thing
         KeyPairGenerator generator = KeyPairGenerator.getInstance("Ed25519");
         generator.initialize(255, new SecureRandom() {
@@ -66,8 +80,7 @@ public final class Keys {
                 System.arraycopy(seed, 0, out, 0, out.length);
             }
         });
-        KeyPair pair = generator.generateKeyPair();
-        return new Channel(pair.getPrivate(), raw(pair.getPublic()), derive(shared, "rusting seal", from));
+        return generator.generateKeyPair();
     }
 
     public static byte[] sign(PrivateKey signer, byte[] message) throws GeneralSecurityException {
