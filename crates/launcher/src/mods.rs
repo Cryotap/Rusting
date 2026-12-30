@@ -184,7 +184,8 @@ pub fn sync(instance: &Path, mc: &str) -> Result<Vec<String>, String> {
         if !safe_file_name(&name) || managed.contains_key(&name) {
             continue;
         }
-        let switched_off = owner.str().and_then(|o| cfg.mods.get(o)) == Some(&false);
+        let switched_off = owner.str().and_then(|o| cfg.mods.get(o)) == Some(&false)
+            || owner.str().is_some_and(|o| thirdparty::RETIRED.contains(&o));
         let replaced = plan.iter().any(|r| owner.str() == Some(r.owner));
         if !skipped.is_empty() && !switched_off && !replaced {
             // the API may just be unreachable, so keep what already worked

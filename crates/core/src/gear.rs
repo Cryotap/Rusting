@@ -149,6 +149,8 @@ pub struct Mob {
     pub at: [f64; 3],
     pub health: f32,
     pub most: f32,
+    /// within reach, the only time anything is drawn for it
+    pub near: bool,
 }
 
 /// Where the game is being looked at from; angles and field of view in degrees.
@@ -191,10 +193,11 @@ pub struct Damage {
     taken: Option<(f32, u64)>,
 }
 
-const SHOWN_MS: u64 = 900;
+/// How long after the last hit anything stays on screen.
+const SHOWN_MS: u64 = 4000;
 
 impl Damage {
-    pub fn draw(&mut self, out: &mut Writer, f: &Frame) {
+    pub fn draw(&mut self, out: &mut Writer, f: &Frame, bars: bool, numbers: bool) {
         let now = f.now_ms;
         let age = |hit: Option<(f32, u64)>| {
             hit.map(|(n, at)| (n, now.saturating_sub(at))).filter(|&(_, age)| age < SHOWN_MS)
@@ -211,25 +214,30 @@ impl Damage {
                 entry.1 = Some((entry.0 - mob.health, now));
             }
             entry.0 = mob.health;
-            let hit = age(entry.1);
+            // nothing for the unhurt, the long unhurt, or anything out of reach
+            let Some((amount, since)) = age(entry.1).filter(|_| mob.near) else { continue };
             let Some((x, y, _)) = f.view.project(mob.at, f.width, f.height) else { continue };
             if x < 0 || x > f.width || y < 0 || y > f.height {
                 continue;
             }
-            let share = f64::from(mob.health / mob.most.max(1.0)).clamp(0.0, 1.0);
-            let colour = if share > 0.5 { 0xff55_ff55 } else if share > 0.2 { 0xffff_ff55 } else { 0xffff_5555 };
-            out.rect(x - 16, y - 4, 32, 4, 0xc000_0000);
-            out.rect(x - 15, y - 3, (share * 30.0).ceil() as i32, 2, colour);
-            out.text(x, y - 14, 0xffff_ffff, true, &format!("{:.0}/{:.0}", mob.health.ceil(), mob.most));
-            if let Some((amount, age)) = hit {
-                out.text(x + 22, y - 14 - (age / 60) as i32, 0xffff_aa33, true, &format!("-{amount:.1}"));
+            if bars {
+                let share = f64::from(mob.health / mob.most.max(1.0)).clamp(0.0, 1.0);
+                let colour = if share > 0.5 { 0xff55_ff55 } else if share > 0.2 { 0xffff_ff55 } else { 0xffff_5555 };
+                out.rect(x - 16, y - 4, 32, 4, 0xc000_0000);
+                out.rect(x - 15, y - 3, (share * 30.0).ceil() as i32, 2, colour);
+                out.text(x, y - 14, 0xffff_ffff, true, &format!("{:.0}/{:.0}", mob.health.ceil(), mob.most));
+            }
+            if numbers {
+                // rises for a moment, then rests beside the head
+                let rise = (since / 60).min(12) as i32;
+                out.text(x + 26, y - 6 - rise, 0xffff_aa33, true, &format!("-{amount:.1}"));
             }
         }
         self.seen.retain(|id, _| f.mobs.iter().any(|m| m.id == *id));
 
-        if let Some((amount, age)) = age(self.taken) {
+        if let Some((amount, since)) = age(self.taken).filter(|_| numbers) {
             let (x, y) = (f.width / 2, f.height / 2);
-            out.text(x - 18, y - 12 - (age / 90) as i32, 0xffff_5555, true, &format!("-{amount:.1}"));
+            out.text(x - 18, y - 12 - (since / 90).min(10) as i32, 0xffff_5555, true, &format!("-{amount:.1}"));
         }
     }
 }

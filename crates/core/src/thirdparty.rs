@@ -25,11 +25,14 @@ const fn risky(slug: &'static str, name: &'static str, warning: &'static [&'stat
     Extern { slug, name, library: false, default_on: false, warning }
 }
 
+/// Once downloaded for players, now done by our own features; their files are
+/// cleared out of the mods folder.
+pub const RETIRED: &[&str] = &["ukulib", "ukus-armor-hud", "zoomify", "betterhurtcam"];
+
 pub const ALL: &[Extern] = &[
     lib("fabric-api", "Fabric API"),
     lib("fabric-language-kotlin", "Fabric Language Kotlin"),
     lib("yacl", "YetAnotherConfigLib"),
-    lib("ukulib", "ukulib"),
     safe("sodium", "Sodium"),
     safe("iris", "Iris Shaders"),
     safe("lithium", "Lithium"),
@@ -37,11 +40,8 @@ pub const ALL: &[Extern] = &[
     safe("modmenu", "Mod Menu"),
     safe("appleskin", "AppleSkin"),
     spare("crash-assistant", "Crash Assistant"),
-    spare("ukus-armor-hud", "uku's Armor HUD"),
     spare("statuseffecttimer", "Status Effect Timer"),
     safe("shulkerboxtooltip", "Shulker Box Tooltip"),
-    risky("zoomify", "Zoomify", &["Zoom is banned by some", "competitive/event servers"]),
-    risky("betterhurtcam", "BetterHurtCam", &["Less hurt shake is banned on", "PvP servers such as The Hive"]),
     risky("mouse-tweaks", "Mouse Tweaks", &["Reported not allowed on", "Hypixel and anticheat servers"]),
     risky("no-chat-reports", "No Chat Reports", &["Servers requiring signed chat", "may kick or block you"]),
 ];

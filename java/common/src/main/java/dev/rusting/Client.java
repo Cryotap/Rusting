@@ -114,7 +114,7 @@ public final class Client {
 
     private final ByteBuffer hudReply = ByteBuffer.allocate(1024 * 1024).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private static final int MOST_MOBS = 32;
-    private final ByteBuffer mobs = ByteBuffer.allocate(MOST_MOBS * 36).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private final ByteBuffer mobs = ByteBuffer.allocate(MOST_MOBS * 37).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private final double[] eye = new double[3];
     private float eyeYaw, eyePitch, eyeFov;
     private int mobCount;
@@ -156,10 +156,11 @@ public final class Client {
     }
 
     /** A living thing in sight, placed just above its head. */
-    public void mob(int id, double x, double y, double z, float health, float most) {
+    public void mob(int id, double x, double y, double z, float health, float most, boolean near) {
         if (mobCount < MOST_MOBS) {
             mobCount++;
             mobs.putInt(id).putDouble(x).putDouble(y).putDouble(z).putFloat(health).putFloat(most);
+            mobs.put((byte) (near ? 1 : 0));
         }
     }
 

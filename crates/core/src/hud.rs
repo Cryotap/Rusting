@@ -140,7 +140,7 @@ impl Frame {
         for _ in 0..r.u8()? {
             let id = r.i32()?;
             let at = [r.f64()?, r.f64()?, r.f64()?];
-            f.mobs.push(gear::Mob { id, at, health: r.f32()?, most: r.f32()? });
+            f.mobs.push(gear::Mob { id, at, health: r.f32()?, most: r.f32()?, near: r.u8()? != 0 });
         }
         Some(f)
     }
@@ -244,9 +244,8 @@ impl Hud {
         if on[m::MIRROR] {
             gear::mirror(out, f, picks);
         }
-        if on[m::TARGET] {
-            self.damage.draw(out, f);
-        }
+        // always fed, so a hit landed while a toggle was off is not reported late
+        self.damage.draw(out, f, on[m::MOBHEALTH], on[m::TARGET]);
         if on[m::CROSSHAIR] && !f.third_person {
             gear::crosshair(out, f, picks);
         }

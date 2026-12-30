@@ -150,6 +150,8 @@ modules! {
         &["Shows past player positions.", "Bannable on PvP/SMP servers"];
     MIRROR = "mirror", "Rust Mirror (live you)", Hud, false, &[];
     TARGET = "target", "Damage indicator", Hud, false,
+        &["Shows damage dealt:", "banned on PvP servers"];
+    MOBHEALTH = "mobhealth", "Health indicator", Hud, false,
         &["Shows others' health:", "banned on PvP servers"];
     SPRINT = "sprint", "Auto sprint", Tweaks, false, &[];
     AUTOGG = "autogg", "Auto GG", Tweaks, false, &[];

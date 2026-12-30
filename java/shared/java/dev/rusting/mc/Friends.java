@@ -78,7 +78,7 @@ final class Friends {
             return;
         }
         List<String> loaded = new ArrayList<>();
-        for (String id : new String[] {"zoomify", "betterhurtcam", "mousetweaks", "nochatreports"}) {
+        for (String id : new String[] {"mousetweaks", "nochatreports"}) {
             FabricLoader.getInstance().getModContainer(id).ifPresent(mod -> loaded.add(mod.getMetadata().getName()));
         }
         if (!loaded.isEmpty()) {

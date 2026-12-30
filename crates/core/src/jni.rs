@@ -352,7 +352,7 @@ impl Client {
                     u8::from(self.cfg.live[m::CROSSHAIR]),
                     u8::from(self.cfg.live[m::SEARCH]),
                     u8::from(self.cfg.live[m::MINIMAP]),
-                    u8::from(self.cfg.live[m::TARGET]),
+                    u8::from(self.cfg.live[m::TARGET] || self.cfg.live[m::MOBHEALTH]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }
