@@ -148,10 +148,10 @@ final class Tweaks {
         warnings.clear();
         //#if >=26.2
         var screen = mc.gui.screen();
-        sport(mc);
         //#else
         //- var screen = mc.screen;
         //#endif
+        sport(mc);
         boolean menu = screen instanceof TitleScreen || screen instanceof PauseScreen || screen instanceof RustingScreen;
         // never hold a setting while the player may be looking at it
         if (screen != null && !menu) {

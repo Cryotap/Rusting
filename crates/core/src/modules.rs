@@ -153,6 +153,10 @@ modules! {
         &["Shows damage dealt:", "banned on PvP servers"];
     MOBHEALTH = "mobhealth", "Health indicator", Hud, false,
         &["Shows others' health:", "banned on PvP servers"];
+    FASTPLACE = "fastplace", "Fast place", Tweaks, false,
+        &["No delay between blocks:", "banned on almost all servers"];
+    BRIDGE = "bridge", "Speed bridge assist", Tweaks, false,
+        &["Sneaks at edges for you:", "banned on PvP servers"];
     SPRINT = "sprint", "Auto sprint", Tweaks, false, &[];
     AUTOGG = "autogg", "Auto GG", Tweaks, false, &[];
     SEARCH = "search", "Inventory search", Tweaks, true, &[];

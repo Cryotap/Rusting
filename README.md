@@ -91,7 +91,7 @@ installed until both are off.
   counters, day counter, dusk timer, portal calculator, death marker,
   stopwatch (K), real clock.
 * **Assist:** danger alerts, tool break alert.
-* **Tweaks:** custom crosshair (shape, colour, size), auto sprint, Auto GG, a search box in inventories and chests (looks inside shulkers).
+* **Tweaks:** custom crosshair (shape, colour, size), auto sprint, Auto GG, fast place and a speed bridge assist (your own worlds only), a search box in inventories and chests (looks inside shulkers).
 * **HUD extras:** a live model of your player with your durability under it, a terrain minimap, separate health and damage indicators over mobs within 3 blocks, gone 4 seconds after the last hit (all off on shared servers), and a choice of text colour and style.
 * **Cosmetics:** orbiting shards, ember aura, iron horns, fireflies, clockwork
   tail.

@@ -5,6 +5,7 @@
   "client": [
     "ContainerAccessor",
     "CrosshairMixin",
+    "PlaceDelayAccessor",
     "FovInvoker",
     "HurtShakeMixin",
     "LoginGateMixin",
