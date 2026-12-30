@@ -55,6 +55,7 @@ pub const ITEM: u8 = 4;
 pub const PARTICLE: u8 = 5;
 pub const ACTION: u8 = 6;
 pub const FIELD: u8 = 7;
+pub const MODEL: u8 = 8;
 
 /// Draw list. A command that would not fit is dropped whole.
 pub struct Writer<'a> {
@@ -141,6 +142,12 @@ impl<'a> Writer<'a> {
     pub fn field(&mut self, kind: u8, x: i32, y: i32, w: i32) {
         let pos = Self::quad(x, y, w, 0);
         self.raw(&[&[FIELD, kind], &pos[..6]]);
+    }
+
+    /// The live player model, drawn by the game inside this box.
+    pub fn model(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        let pos = Self::quad(x, y, w, h);
+        self.raw(&[&[MODEL], &pos[..]]);
     }
 
     pub fn action(&mut self, code: u8) {

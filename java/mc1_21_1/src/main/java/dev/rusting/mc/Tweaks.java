@@ -149,6 +149,7 @@ final class Tweaks {
         warnings.forEach(w -> say("[Rusting] " + w));
         warnings.clear();
         var screen = mc.screen;
+        sport(mc);
         boolean menu = screen instanceof TitleScreen || screen instanceof PauseScreen || screen instanceof RustingScreen;
         // never hold a setting while the player may be looking at it
         if (screen != null && !menu) {
@@ -160,6 +161,23 @@ final class Tweaks {
                 p == null ? 0 : (float) p.getX(), p == null ? 0 : (float) p.getY(), p == null ? 0 : (float) p.getZ(),
                 p == null ? 0 : p.getYRot(), p == null ? 0 : p.getXRot(), mc.getFps(),
                 p == null ? 0 : p.getHealth(), p != null && p.isFallFlying(), p != null && p.isPassenger())));
+    }
+
+    /** Auto sprint and Auto GG. */
+    private void sport(Minecraft mc) {
+        var p = mc.player;
+        if (p == null) {
+            return;
+        }
+        if (client.takeGoodGame()) {
+            p.connection.sendChat("gg");
+        }
+        var o = mc.options;
+        // the same conditions the game itself has for starting to run
+        if (client.autoSprint() && o.keyUp.isDown() && !o.keyShift.isDown() && !p.isUsingItem()
+                && !p.horizontalCollision && p.getFoodData().getFoodLevel() > 6) {
+            p.setSprinting(true);
+        }
     }
 
     private void apply(Minecraft mc, Client.Want want) {

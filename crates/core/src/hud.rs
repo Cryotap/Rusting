@@ -1,3 +1,4 @@
+use crate::gear::{self, Choices};
 use crate::theme::accent;
 use crate::extras::Extras;
 use crate::info::Info;
@@ -25,6 +26,8 @@ pub struct Frame {
     pub vitals: Vitals,
     /// the camera is behind or in front of the player; filled in by the caller
     pub third_person: bool,
+    /// name, health and most health of whatever living thing is aimed at
+    pub target: Option<(String, f32, f32)>,
 }
 
 /// Your own player's condition and pockets.
@@ -73,6 +76,7 @@ impl Frame {
     pub fn read(r: &mut Reader) -> Option<Frame> {
         let mut f = Frame {
             third_person: false,
+            target: None,
             width: r.i32()?,
             height: r.i32()?,
             now_ms: r.u64()?,
@@ -129,6 +133,9 @@ impl Frame {
                 biome: r.str()?.to_string(),
             },
         };
+        let name = r.str()?.to_string();
+        let (health, most) = (r.f32()?, r.f32()?);
+        f.target = (!name.is_empty()).then_some((name, health, most));
         Some(f)
     }
 }
@@ -140,6 +147,7 @@ pub struct Hud {
     pub extras: Extras,
     pub info: Info,
     clicks: [VecDeque<u64>; 2],
+    damage: gear::Damage,
 }
 
 const PANEL: u32 = 0x9016_1210;
@@ -169,7 +177,7 @@ pub fn world_clock(day_time: i32) -> String {
 }
 
 impl Hud {
-    pub fn draw(&mut self, on: &[bool], f: &Frame, extra: &[String], out: &mut Writer) {
+    pub fn draw(&mut self, on: &[bool], picks: &Choices, f: &Frame, extra: &[String], out: &mut Writer) {
         let start = *self.started_ms.get_or_insert(f.now_ms);
         let secs = f.now_ms.saturating_sub(start) / 1000;
         self.count_clicks(f);
@@ -211,16 +219,28 @@ impl Hud {
         let rows = ((f.height - 8) / 12).max(1) as usize;
         let mut x = 4;
         for column in lines.chunks(rows) {
+            let mut widest = 0;
             for (i, line) in column.iter().enumerate() {
                 let y = 4 + i as i32 * 12;
-                out.rect(x, y, line.len() as i32 * 6 + 8, 11, PANEL);
+                let width = gear::line(out, 0, 0, line, picks, true);
+                out.rect(x, y, width + 8, 11, PANEL);
                 out.rect(x, y, 1, 11, accent());
-                out.text(x + 4, y + 2, INK, false, line);
+                gear::line(out, x + 4, y + 2, line, picks, false);
+                widest = widest.max(width);
             }
-            x += column.iter().map(|l| l.len() as i32 * 6 + 8).max().unwrap_or(0) + 4;
+            x += widest + 12;
         }
 
-        if on[m::ARMORHUD] {
+        if on[m::MIRROR] {
+            gear::mirror(out, f, picks);
+        }
+        if on[m::TARGET] {
+            self.damage.draw(out, f);
+        }
+        if on[m::CROSSHAIR] && !f.third_person {
+            gear::crosshair(out, f, picks);
+        }
+        if on[m::ARMORHUD] && !on[m::MIRROR] {
             let worn = f.armor.iter().enumerate().filter(|(_, (_, max))| *max > 0);
             for (n, (slot, (left, max))) in worn.enumerate() {
                 let y = f.height / 2 - 30 + n as i32 * 18;

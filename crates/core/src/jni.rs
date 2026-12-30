@@ -51,6 +51,7 @@ pub const SCROLL: i32 = 24;
 pub const SIGNED_IN: u8 = 1;
 
 struct Client {
+    said_gg: Option<std::time::Instant>,
     third_person: bool,
     dir: PathBuf,
     cfg: Config,
@@ -90,6 +91,7 @@ impl Client {
     fn new(dir: PathBuf) -> Client {
         Client {
             third_person: false,
+            said_gg: None,
             cfg: Config::load(&dir),
             plugins: plugin::load_all(&dir.join("rust-mods")),
             watch: ModWatch::start(&dir),
@@ -198,7 +200,7 @@ impl Client {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
                     extra.extend(self.tools.lines(f.pos, f.yaw, now));
                 }
-                self.hud.draw(&self.cfg.live, &f, &extra, out);
+                self.hud.draw(&self.cfg.live, &self.cfg.picks, &f, &extra, out);
             }
             TICK => self.on_tick(r, out)?,
             MENU => {
@@ -293,6 +295,13 @@ impl Client {
                 };
                 let warning = warning.unwrap_or_default();
                 out.raw(&[&(warning.len() as u16).to_le_bytes(), warning.as_bytes()]);
+                // once a minute at most, and only for lines the server itself sent
+                let recently = self.said_gg.is_some_and(|at| at.elapsed().as_secs() < 60);
+                let gg = self.cfg.live[m::AUTOGG] && key == "system" && !recently && behave::game_over(line);
+                if gg {
+                    self.said_gg = Some(std::time::Instant::now());
+                }
+                out.raw(&[&[u8::from(gg)]]);
             }
             CHAT_OUT => {
                 let command = r.u8()? != 0;
@@ -337,6 +346,8 @@ impl Client {
                     u8::from(self.cfg.live[m::SHARE]),
                     guards,
                     u8::from(self.cfg.live[m::BORDERLESS]),
+                    u8::from(self.cfg.live[m::SPRINT]),
+                    u8::from(self.cfg.live[m::CROSSHAIR]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

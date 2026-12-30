@@ -13,6 +13,7 @@ pub mod info;
 pub mod jni;
 pub mod json;
 pub mod chat;
+mod gear;
 mod menu;
 pub mod model;
 pub mod modules;

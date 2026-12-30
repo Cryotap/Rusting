@@ -1,6 +1,7 @@
 //! Settings, persisted as `rusting.json` in the game directory.
 
 use crate::json::Json;
+use crate::gear::{Choices, CHOICES};
 use crate::{modules, theme, thirdparty};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,8 @@ pub struct Config {
     pub live: Vec<bool>,
     /// other people share the world, so nothing that could get you banned runs
     locked: bool,
+    /// the options that are a pick from a list, see `gear`
+    pub picks: Choices,
     pub mods: BTreeMap<String, bool>,
     /// index into `theme::ALL`
     pub theme: usize,
@@ -37,6 +40,10 @@ impl Config {
             theme,
             live: on.clone(),
             locked: false,
+            picks: std::array::from_fn(|i| {
+                let saved = saved.as_ref().and_then(|j| j.get("choices")?.get(CHOICES[i].id)?.str());
+                CHOICES[i].values.iter().position(|v| Some(*v) == saved).unwrap_or(0) as u8
+            }),
             on,
             mods: thirdparty::ALL
                 .iter()
@@ -73,7 +80,13 @@ impl Config {
             .map(|(m, on)| (m.id.to_string(), Json::Bool(*on)))
             .collect();
         let mods = self.mods.iter().map(|(k, v)| (k.clone(), Json::Bool(*v))).collect();
+        let choices = CHOICES
+            .iter()
+            .zip(self.picks)
+            .map(|(c, pick)| (c.id.to_string(), Json::Str(c.values[usize::from(pick)].to_string())))
+            .collect();
         let root = Json::Obj(BTreeMap::from([
+            ("choices".to_string(), Json::Obj(choices)),
             ("modules".to_string(), Json::Obj(modules)),
             ("mods".to_string(), Json::Obj(mods)),
             ("theme".to_string(), Json::Str(theme::ALL[self.theme].id.to_string())),

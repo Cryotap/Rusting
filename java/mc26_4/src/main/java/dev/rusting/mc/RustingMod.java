@@ -140,6 +140,11 @@ public final class RustingMod implements ClientModInitializer {
             vitalsNow = vitals(mc, player);
         }
         var info = player.connection.getPlayerInfo(player.getUUID());
+        if (mc.crosshairPickEntity instanceof net.minecraft.world.entity.LivingEntity aimed && !aimed.isInvisible()) {
+            client.target(aimed.getDisplayName().getString(), aimed.getHealth(), aimed.getMaxHealth());
+        } else {
+            client.target("", 0, 0);
+        }
         client.hud(new Client.Hud(canvas.width(), canvas.height(), mc.getFps(), info == null ? -1 : info.getLatency(),
                 player.getX(), player.getY(), player.getZ(), player.getYRot(),
                 (int) (mc.level.getOverworldClockTime() % 24000), keys, left, max,

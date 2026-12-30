@@ -91,7 +91,8 @@ installed until both are off.
   counters, day counter, dusk timer, portal calculator, death marker,
   stopwatch (K), real clock.
 * **Assist:** danger alerts, tool break alert.
-* **Tweaks:** rust crosshair.
+* **Tweaks:** custom crosshair (shape, colour, size), auto sprint, Auto GG.
+* **HUD extras:** a live model of your player with your durability under it, a damage indicator (off on shared servers), and a choice of text colour and style.
 * **Cosmetics:** orbiting shards, ember aura, iron horns, fireflies, clockwork
   tail.
 * **Ready Check:** entering the Nether or End shows what you forgot.

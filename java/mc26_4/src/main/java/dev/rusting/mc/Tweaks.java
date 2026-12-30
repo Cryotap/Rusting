@@ -148,6 +148,7 @@ final class Tweaks {
         warnings.clear();
         //#if >=26.2
         var screen = mc.gui.screen();
+        sport(mc);
         //#else
         //- var screen = mc.screen;
         //#endif
@@ -162,6 +163,23 @@ final class Tweaks {
                 p == null ? 0 : (float) p.getX(), p == null ? 0 : (float) p.getY(), p == null ? 0 : (float) p.getZ(),
                 p == null ? 0 : p.getYRot(), p == null ? 0 : p.getXRot(), mc.getFps(),
                 p == null ? 0 : p.getHealth(), p != null && p.isFallFlying(), p != null && p.isPassenger())));
+    }
+
+    /** Auto sprint and Auto GG. */
+    private void sport(Minecraft mc) {
+        var p = mc.player;
+        if (p == null) {
+            return;
+        }
+        if (client.takeGoodGame()) {
+            p.connection.sendChat("gg");
+        }
+        var o = mc.options;
+        // the same conditions the game itself has for starting to run
+        if (client.autoSprint() && o.keyUp.isDown() && !o.keyShift.isDown() && !p.isUsingItem()
+                && !p.horizontalCollision && p.getFoodData().getFoodLevel() > 6) {
+            p.setSprinting(true);
+        }
     }
 
     private void apply(Minecraft mc, Client.Want want) {

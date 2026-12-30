@@ -1,6 +1,7 @@
 //! Title, sign-in and settings screens, laid out in GUI pixels.
 
 use crate::chat;
+use crate::gear;
 use crate::theme::{self, accent};
 use crate::cosmetics;
 use crate::figure;
@@ -106,6 +107,8 @@ pub(crate) enum Hit {
     Extern(usize),
     Buy(usize),
     Theme(usize),
+    /// step one of the `gear` choices on
+    Cycle(usize),
     /// the scroll bar
     Bar,
 }
@@ -441,6 +444,24 @@ impl Menu {
             rows.insert(0, (Hit::Theme(next), &theme_label, true, &[]));
         }
 
+        let choices: &[usize] = match self.section {
+            Section::Own(Tab::Tweaks) => &[gear::CROSS_SHAPE, gear::CROSS_COLOUR, gear::CROSS_SIZE],
+            Section::Own(Tab::Hud) => {
+                &[gear::TEXT_COLOUR, gear::TEXT_STYLE, gear::MIRROR_SPOT, gear::MIRROR_SIZE]
+            }
+            _ => &[],
+        };
+        let labels: Vec<(usize, String)> = choices
+            .iter()
+            .map(|&i| {
+                let choice = &gear::CHOICES[i];
+                (i, format!("{}: {}", choice.name, choice.values[usize::from(cfg.picks[i])]))
+            })
+            .collect();
+        for (i, label) in &labels {
+            rows.push((Hit::Cycle(*i), label, false, &[]));
+        }
+
         // two passes: how tall the list is, then what of it shows
         let tall_of = |warning: &[&str]| if warning.is_empty() { 15 } else { 33 };
         let mut ends = [0, 0];
@@ -506,9 +527,12 @@ impl Menu {
                 pill(out, x, y[col], column, height, GLASS);
             }
             out.text(x + 5, y[col] + 4, if on { INK } else { MUTED }, false, name);
-            let sx = x + column - 21;
-            pill(out, sx, y[col] + 3, 16, 8, if on { accent() } else { 0xff3d_3531 });
-            out.rect(sx + if on { 9 } else { 2 }, y[col] + 5, 5, 4, INK);
+            // a choice is stepped through by clicking, so it has no switch
+            if !matches!(hit, Hit::Cycle(_)) {
+                let sx = x + column - 21;
+                pill(out, sx, y[col] + 3, 16, 8, if on { accent() } else { 0xff3d_3531 });
+                out.rect(sx + if on { 9 } else { 2 }, y[col] + 5, 5, 4, INK);
+            }
             let warning: &[&str] = if barred { &["Off while others share", "this world"] } else { warning };
             for (i, line) in warning.iter().enumerate() {
                 out.text(x + 5, y[col] + 14 + i as i32 * 9, WARN, false, line);
@@ -648,6 +672,10 @@ impl Menu {
             Some(Hit::Extern(i)) => {
                 let v = cfg.mods.entry(thirdparty::ALL[i].slug.to_string()).or_default();
                 *v = !*v;
+                (None, true)
+            }
+            Some(Hit::Cycle(i)) => {
+                cfg.picks[i] = (cfg.picks[i] + 1) % gear::CHOICES[i].values.len() as u8;
                 (None, true)
             }
             Some(Hit::Theme(i)) => {

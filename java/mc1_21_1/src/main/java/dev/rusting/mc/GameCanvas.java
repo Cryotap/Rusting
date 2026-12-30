@@ -36,10 +36,20 @@ class GameCanvas implements Canvas {
     }
 
     @Override
+    public void model(int x, int y, int w, int h) {
+        var player = Minecraft.getInstance().player;
+        if (player != null) {
+            // turned a little to one side, the way the inventory shows you
+            net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventoryFollowsMouse(
+                    g, x, y, x + w, y + h, h * 4 / 9, 0.0625f, x + w / 2f - 30, y + h / 2f, player);
+        }
+    }
+
+    @Override
     public void item(int slot, int x, int y) {
         var player = Minecraft.getInstance().player;
-        if (player != null && slot >= 0 && slot < 4) {
-            g.renderItem(player.getItemBySlot(RustingMod.ARMOR[slot]), x, y);
+        if (player != null && slot >= 0 && slot < 5) {
+            g.renderItem(slot == 4 ? player.getMainHandItem() : player.getItemBySlot(RustingMod.ARMOR[slot]), x, y);
         }
     }
 }

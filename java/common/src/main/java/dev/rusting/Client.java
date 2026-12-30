@@ -112,6 +112,33 @@ public final class Client {
         return client;
     }
 
+    private String targetName = "";
+    private float targetHealth, targetMost;
+    private boolean autoSprint, ownCrosshair, goodGame;
+
+    /** The living thing under the crosshair, or an empty name. */
+    public void target(String name, float health, float most) {
+        targetName = name;
+        targetHealth = health;
+        targetMost = most;
+    }
+
+    public boolean autoSprint() {
+        return autoSprint;
+    }
+
+    /** Whether the game's crosshair makes way for ours. */
+    public boolean ownCrosshair() {
+        return ownCrosshair;
+    }
+
+    /** True once when a round has just ended and "gg" is wanted. */
+    public boolean takeGoodGame() {
+        boolean wanted = goodGame;
+        goodGame = false;
+        return wanted;
+    }
+
     public void hud(Hud h, Canvas canvas) {
         ByteBuffer in = bridge.in;
         in.putInt(h.width()).putInt(h.height()).putLong(System.currentTimeMillis()).putInt(h.fps()).putInt(h.ping());
@@ -140,6 +167,9 @@ public final class Client {
         flag(k.offhandTotem());
         in.putInt(k.usedMb()).putInt(k.maxMb());
         bridge.putString(k.biome());
+        // what is aimed at, when it is alive; an empty name otherwise
+        bridge.putString(targetName);
+        in.putFloat(targetHealth).putFloat(targetMost);
         replay(bridge.send(Bridge.HUD), canvas);
         if (flashTicks > 0) {
             canvas.text(h.width() / 2, h.height() / 2 + 14, 0xffd9a441, true, flash);
@@ -462,8 +492,12 @@ public final class Client {
         putChat(myName);
         putChat(clicks);
         ByteBuffer r = bridge.send(Bridge.CHAT_IN);
-        return r.remaining() < 2 ? new Incoming(false, false, "")
-                : new Incoming(r.get() != 0, r.get() != 0, takeString(r));
+        if (r.remaining() < 2) {
+            return new Incoming(false, false, "");
+        }
+        Incoming in = new Incoming(r.get() != 0, r.get() != 0, takeString(r));
+        goodGame |= r.hasRemaining() && r.get() != 0;
+        return in;
     }
 
     public Outgoing chatOut(boolean command, String text, double x, double y, double z, boolean inWorld) {
@@ -497,7 +531,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = false;
             guards = 0;
             return;
         }
@@ -508,6 +542,8 @@ public final class Client {
         sharing = reply.get() != 0;
         guards = reply.get();
         borderless = reply.get() != 0;
+        autoSprint = reply.get() != 0;
+        ownCrosshair = reply.get() != 0;
         mask = reply.getShort();
     }
 
@@ -618,6 +654,7 @@ public final class Client {
                 case 5 -> c.particle(b.getDouble(), b.getDouble(), b.getDouble(), b.getInt(), b.getFloat());
                 case 6 -> c.action(b.get() & 255);
                 case 7 -> c.field(b.get(), b.getShort(), b.getShort(), b.getShort());
+                case 8 -> c.model(b.getShort(), b.getShort(), b.getShort(), b.getShort());
                 default -> {
                     return;
                 }

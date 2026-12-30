@@ -199,6 +199,15 @@ pub fn expand(text: &str) -> String {
     if out.chars().count() > 256 { text.to_string() } else { out }
 }
 
+/// Whether a server line announces the end of a round. Anything with a colon
+/// before the words is somebody talking, not the server.
+pub fn game_over(line: &str) -> bool {
+    const ENDINGS: [&str; 7] =
+        ["1st killer", "winner -", "winners -", "winning team", "game over!", "you won!", "victory!"];
+    let lower = line.to_lowercase();
+    ENDINGS.iter().any(|end| lower.find(end).is_some_and(|at| !lower[..at].contains(':')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +250,13 @@ mod tests {
         assert_eq!(b.incoming(&all(), &["spam".into()], "", "<a> SPAM", "Steve"), (true, false));
         assert!(b.incoming(&all(), &[], "multiplayer.player.left", "a left", "Steve").0);
         assert_eq!(expand("ok :heart:"), "ok ❤");
+    }
+
+    #[test]
+    fn round_endings() {
+        assert!(game_over("                 1st Killer - Steve - 5"));
+        assert!(game_over("VICTORY!"));
+        assert!(!game_over("[VIP] Alex: victory!"));
+        assert!(!game_over("The game starts in 5 seconds"));
     }
 }

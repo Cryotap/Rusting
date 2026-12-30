@@ -124,7 +124,7 @@ modules! {
     CROPGUARD = "cropguard", "Don't break young crops", Assist, false, &[];
     CHESTGUARD = "chestguard", "Chest guard (sneak breaks)", Assist, false, &[];
     COMMANDS = "commands", "Chat tools (type .help)", Assist, true, &[];
-    CROSSHAIR = "crosshair", "Rust crosshair", Tweaks, false, &[];
+    CROSSHAIR = "crosshair", "Custom crosshair", Tweaks, false, &[];
     BORDERLESS = "borderless", "Borderless fullscreen", Tweaks, true, &[];
     HALO = "halo", "Halo", Cosmetics, false, &[];
     CROWN = "crown", "Ember crown", Cosmetics, false, &[];
@@ -148,6 +148,11 @@ modules! {
         &["Some servers ban recorders:", "check strict PvP/event rules"];
     PLAYBACK = "playback", "Ghost playback", Replay, false,
         &["Shows past player positions.", "Bannable on PvP/SMP servers"];
+    MIRROR = "mirror", "Rust Mirror (live you)", Hud, false, &[];
+    TARGET = "target", "Damage indicator", Hud, false,
+        &["Shows others' health:", "banned on PvP servers"];
+    SPRINT = "sprint", "Auto sprint", Tweaks, false, &[];
+    AUTOGG = "autogg", "Auto GG", Tweaks, false, &[];
 }
 
 #[cfg(test)]
