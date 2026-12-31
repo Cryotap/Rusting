@@ -1,0 +1,101 @@
+# The offline chat translator the client downloads. Built rarely: push this
+# commit to the `engine` branch, then update the checksums in Pins.java.
+name: engine
+on:
+  push:
+    branches: [engine]
+permissions:
+  contents: read
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+  SOURCE: 9271618ebbdc5d21ac4dc4df9e72beb7ce644774
+  FLAGS: -DCMAKE_BUILD_TYPE=Release -DUSE_WASM_COMPATIBLE_SOURCE=ON -DUSE_STATIC_LIBS=ON -DSSPLIT_USE_INTERNAL_PCRE2=ON -DCOMPILE_CUDA=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCOMPILE_WERROR=OFF
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x86_64, arch: nehalem, exe: build/app/bergamot }
+          - { os: windows-2022, name: windows-x86_64, arch: nehalem, exe: build/app/Release/bergamot.exe }
+          - { os: macos-15-intel, name: macos-x86_64, arch: nehalem, exe: build/app/bergamot }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: fetch the pinned source
+        shell: bash
+        run: |
+          git init -q src && cd src
+          git remote add origin https://github.com/browsermt/bergamot-translator
+          git fetch -q --depth 1 origin $SOURCE && git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1 3rd_party/marian-dev 3rd_party/ssplit-cpp
+      - name: build
+        shell: bash
+        working-directory: src
+        run: |
+          # MSVC reads this; without it pcre2's header expects a DLL
+          [ "$RUNNER_OS" = Windows ] && export CL=-DPCRE2_STATIC
+          cmake -S . -B build $FLAGS -DBUILD_ARCH=${{ matrix.arch }}
+          cmake --build build --config Release --target bergamot -j 4 && exit 0
+          [ "$RUNNER_OS" = Windows ] || exit 1
+          # ssplit looks for pcre2 under its plain name, MSVC builds it as -static
+          find . -name '*pcre2*.lib'
+          lib=$(find . -name 'pcre2-8*.lib' ! -name '*posix*' | head -1)
+          mkdir -p build/lib && cp "$lib" build/lib/pcre2-8.lib
+          cmake --build build --config Release --target bergamot -j 4
+      - name: translate a Spanish line
+        shell: bash
+        run: |
+          mkdir t && cd t
+          base=https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data
+          curl -sSf $base/db/models.json -o m.json
+          python3 -I -c 'import json;[print(f["path"]) for f in json.load(open("m.json"))["models"]["es-en"][0]["files"].values()]' |
+            tr -d '\r' | while read -r p; do n=$(basename "${p%.gz}"); curl -sSf "$base/$p" | gunzip > "$n"; done
+          ls -l
+          printf '%s\n' 'relative-paths: true' 'models: [model.esen.intgemm.alphas.bin]' \
+            'vocabs: [vocab.esen.spm, vocab.esen.spm]' 'shortlist: [lex.50.50.esen.s2t.bin, false]' \
+            'beam-size: 1' 'normalize: 1.0' 'word-penalty: 0' 'max-length-break: 128' 'mini-batch-words: 1024' \
+            'workspace: 128' 'max-length-factor: 2.0' 'skip-cost: true' 'cpu-threads: 1' 'quiet: true' \
+            'quiet-translation: true' 'gemm-precision: int8shiftAlphaAll' > config.yml
+          echo 'hola, ¿dónde estás? necesito ayuda' | ../src/${{ matrix.exe }} --model-config-paths config.yml | tee out.txt
+          grep -i help out.txt
+          # one tiny Cyrillic pack and one Japanese, which are laid out the same way
+          for pair in 'ru-en:ru:привет, мне нужна помощь' 'ja-en:ja:こんにちは、助けてください'; do
+            IFS=: read -r key lang line <<<"$pair"
+            mkdir $lang && cd $lang
+            python3 -I -c 'import json,sys;[print(f["path"]) for f in json.load(open("../m.json"))["models"][sys.argv[1]][0]["files"].values()]' "$key" |
+              tr -d '\r' | while read -r p; do n=$(basename "${p%.gz}"); if [[ $p == *.gz ]]; then curl -sSf "$base/$p" | gunzip > "$n"; else curl -sSf "$base/$p" > "$n"; fi; done
+            sed -e "s/model\.esen/model.${lang}en/" -e "s/vocab\.esen/vocab.${lang}en/g" -e "s/50\.esen/50.${lang}en/" ../config.yml > config.yml
+            echo "$line" | ../../src/${{ matrix.exe }} --model-config-paths config.yml | tee out.txt
+            grep -i help out.txt
+            cd ..
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: src/${{ matrix.exe }}
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - run: |
+          mkdir out
+          cp built/linux-x86_64/bergamot out/translator-linux-x86_64
+          cp built/windows-x86_64/bergamot.exe out/translator-windows-x86_64.exe
+          cp built/macos-x86_64/bergamot out/translator-macos-x86_64
+          grep -a -o -i '[a-z0-9_-]*\.dll' out/*.exe | sort -u
+          cd out && sha256sum * | tee ../sums.txt && wc -c *
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: engine-1
+          name: Chat translation engine
+          prerelease: true
+          files: out/*
+          body: |
+            bergamot-translator, built unchanged from
+            https://github.com/browsermt/bergamot-translator/tree/9271618ebbdc5d21ac4dc4df9e72beb7ce644774
+            and licensed under the Mozilla Public License 2.0.
