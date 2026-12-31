@@ -47,7 +47,7 @@ jobs:
           base=https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data
           curl -sSf $base/db/models.json -o m.json
           python3 -I -c 'import json;[print(f["path"]) for f in json.load(open("m.json"))["models"]["es-en"][0]["files"].values()]' |
-            while read -r p; do n=$(basename "${p%.gz}"); curl -sSf "$base/$p" | gunzip > "$n"; done
+            tr -d '\r' | while read -r p; do n=$(basename "${p%.gz}"); curl -sSf "$base/$p" | gunzip > "$n"; done
           ls -l
           printf '%s\n' 'relative-paths: true' 'models: [model.esen.intgemm.alphas.bin]' \
             'vocabs: [vocab.esen.spm, vocab.esen.spm]' 'shortlist: [lex.50.50.esen.s2t.bin, false]' \
