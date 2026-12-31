@@ -16,7 +16,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, name: linux-x86_64, arch: nehalem, exe: build/app/bergamot }
           - { os: windows-2022, name: windows-x86_64, arch: nehalem, exe: build/app/Release/bergamot.exe }
-          - { os: macos-15, name: macos-aarch64, arch: armv8-a, exe: build/app/bergamot }
+          - { os: macos-15-intel, name: macos-x86_64, arch: nehalem, exe: build/app/bergamot }
     runs-on: ${{ matrix.os }}
     steps:
       - name: fetch the pinned source
@@ -36,7 +36,8 @@ jobs:
           cmake --build build --config Release --target bergamot -j 4 && exit 0
           [ "$RUNNER_OS" = Windows ] || exit 1
           # ssplit looks for pcre2 under its plain name, MSVC builds it as -static
-          lib=$(find build -name 'pcre2-8-static.lib' | head -1)
+          find . -name '*pcre2*.lib'
+          lib=$(find . -name 'pcre2-8*.lib' ! -name '*posix*' | head -1)
           mkdir -p build/lib && cp "$lib" build/lib/pcre2-8.lib
           cmake --build build --config Release --target bergamot -j 4
       - name: translate a Spanish line
