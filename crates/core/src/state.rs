@@ -87,6 +87,11 @@ impl Config {
         self.live = self.on.iter().enumerate().map(|(i, &on)| on && !(locked && modules::barred(i))).collect();
     }
 
+    /// Where the translator and its language packs live.
+    pub fn packs(&self) -> std::path::PathBuf {
+        self.path.with_file_name("translate")
+    }
+
     pub fn save(&self) -> std::io::Result<()> {
         let modules = modules::ALL
             .iter()

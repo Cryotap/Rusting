@@ -628,17 +628,25 @@ public final class Client {
         if (ticks % 10 == 0) {
             ByteBuffer r = bridge.send(Bridge.TRANSLATED);
             while (r.remaining() >= 2) {
-                translated.add(takeString(r));
+                String line = takeString(r);
+                String[] wanted = line.split("\u0001", 3);
+                if (line.startsWith("\u0001") && wanted.length == 3) {
+                    packs.fetch(Path.of(wanted[2]), wanted[1], translated::add);
+                } else {
+                    translated.add(line);
+                }
             }
         }
     }
 
-    private final java.util.List<String> translated = new java.util.ArrayList<>();
+    private final java.util.List<String> translated = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final Packs packs = new Packs();
 
     /** Chat lines in English, and answers about language packs, not yet shown. */
     public java.util.List<String> takeTranslations() {
         java.util.List<String> lines = java.util.List.copyOf(translated);
-        translated.clear();
+        // not clear(): a download may add a line in between
+        translated.subList(0, lines.size()).clear();
         return lines;
     }
 

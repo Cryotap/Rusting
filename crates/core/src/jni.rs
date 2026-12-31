@@ -216,7 +216,7 @@ impl Client {
         self.cfg.on[m::TRANSLATE] = true;
         self.cfg.refresh();
         let _ = self.cfg.save();
-        crate::translate::command(args)
+        crate::translate::command(args, &self.cfg.packs())
     }
 
     fn hiding(&self) -> bool {
@@ -254,10 +254,6 @@ impl Client {
                 self.menu.schem.leave();
             }
             TRANSLATED => {
-                let on = self.cfg.live[m::TRANSLATE];
-                if on {
-                    crate::translate::wake();
-                }
                 for line in crate::translate::take().iter().take(8) {
                     out.raw(&[&(line.len() as u16).to_le_bytes(), line.as_bytes()]);
                 }
@@ -356,7 +352,7 @@ impl Client {
                 };
                 let warning = warning.unwrap_or_default();
                 if !hide && on[m::TRANSLATE] && (key.is_empty() || key == "system") {
-                    crate::translate::offer(line, me);
+                    crate::translate::offer(line, me, &self.cfg.packs());
                 }
                 out.raw(&[&(warning.len() as u16).to_le_bytes(), warning.as_bytes()]);
                 // once a minute at most, and only for lines the server itself sent

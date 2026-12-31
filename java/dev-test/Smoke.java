@@ -129,6 +129,8 @@ public class Smoke {
         check(dev.rusting.Mask.cover("gg, that was 100 to 3.5") == null, "ordinary talk kept");
         check("Ann: see (link)".equals(dev.rusting.Twitch.said(
                 "@badges=;display-name=Ann :ann!ann@ann.tmi.twitch.tv PRIVMSG #me :see https://bad.example/x")), "twitch line read");
+        check(dev.rusting.Packs.system("Linux", "aarch64", "OpenJDK Runtime Environment") == null, "no engine on arm linux");
+        check("windows-x86_64".equals(dev.rusting.Packs.system("Windows 11", "amd64", "OpenJDK")), "windows engine");
         check(dev.rusting.Twitch.said(":tmi.twitch.tv 001 justinfan1 :Welcome") == null, "twitch notice ignored");
         check(client.chatOut(false, ".twitch a b", 0, 0, 0, true).reply().startsWith("Type .twitch"), "bad channel refused");
         check(client.chatOut(false, "hi :heart:", 0, 0, 0, true).text().equals("hi :heart:"), "shorthand off by default");

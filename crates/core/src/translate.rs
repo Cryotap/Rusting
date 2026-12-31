@@ -1,29 +1,26 @@
-//! Translates chat into English on the player's own computer. The work is done
-//! by translateLocally, which the player installs; Rusting only runs it. Chat
-//! is a stranger's text, so it goes in on standard input and never becomes an
-//! argument.
+//! Translates chat into English on the player's own computer. The engine and
+//! language packs are fetched by the Java side, which checks every file, into
+//! one folder per language. Chat is a stranger's text, so it goes to the engine
+//! on standard input and never becomes an argument.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
-use std::sync::{Mutex, Once};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Lines waiting to be shown in the player's own chat.
 static OUT: Mutex<Vec<String>> = Mutex::new(Vec::new());
-/// Models that are on this computer, as (language, model name).
-static HAVE: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static QUEUE: Mutex<Option<SyncSender<Job>>> = Mutex::new(None);
-static STARTED: Once = Once::new();
+/// Languages with a pack to download. The Java side holds their checksums.
+const LANGS: &str = "es fr de it pt nl pl ru uk tr cs sv da nb fi ro hu el ja ko zh ar hi id vi";
 
-enum Job {
-    Line { model: String, lang: &'static str, from: String, text: String },
-    Refresh,
-    Quiet,
-    Available,
-    Get(String),
-    Remove(String),
+struct Job {
+    pack: PathBuf,
+    lang: &'static str,
+    from: String,
+    text: String,
 }
 
 /// Everyday words that mark a language out from English and from each other.
@@ -38,7 +35,14 @@ const WORDS: &[(&str, &str)] = &[
     ("cs", "ahoj dekuji prosim jsem neco kde jak nekdo mam chci dobre pomoc proc jsi"),
     ("et", "tere aitah palun kus kuidas keegi mina sina olen hea miks"),
     ("nb", "hei takk ikke jeg du vi men hvor hvordan noen kan har bra hvorfor"),
-    ("is", "hallo takk ekki eg thu vid hvar hvernig einhver kann hef gott"),
+    ("ro", "salut multumesc nu este sunt unde cum vreau cineva bine ajutor pentru ce esti"),
+    ("hu", "szia koszonom nem igen hogy hol van valaki akarok jo segitseg miert vagyok"),
+    ("fi", "moi hei kiitos en ole mita missa joku haluan hyva apua miksi olen"),
+    ("sv", "hej tack inte jag du vi men var hur nagon kan har bra varfor"),
+    ("da", "hej tak ikke jeg du vi men hvor hvordan nogen kan har godt hvorfor"),
+    ("tr", "merhaba selam tesekkurler evet hayir degil nerede nasil biri istiyorum iyi yardim neden bir"),
+    ("id", "halo terima kasih tidak saya kamu kita dimana bagaimana ada mau bagus tolong kenapa"),
+    ("vi", "xin chao cam khong toi ban chung dau sao muon tot giup gi"),
 ];
 
 fn plain(c: char) -> char {
@@ -58,17 +62,41 @@ fn plain(c: char) -> char {
     }
 }
 
-/// The language a line looks to be in, out of those offered. Two of its
-/// everyday words are needed, so ordinary English is left alone.
-fn guess(text: &str, offered: &[(String, String)]) -> Option<&'static str> {
+/// Languages told apart by their alphabet alone.
+fn script(text: &str) -> Option<&'static str> {
+    let count = |from: char, to: char| text.chars().filter(|&c| c >= from && c <= to).count();
+    if count('\u{3040}', '\u{30ff}') >= 2 {
+        Some("ja")
+    } else if count('\u{ac00}', '\u{d7af}') >= 2 {
+        Some("ko")
+    } else if count('\u{4e00}', '\u{9fff}') >= 2 {
+        Some("zh")
+    } else if count('\u{400}', '\u{4ff}') >= 3 {
+        Some(if text.chars().any(|c| "іїєґІЇЄҐ".contains(c)) { "uk" } else { "ru" })
+    } else if count('\u{370}', '\u{3ff}') >= 3 {
+        Some("el")
+    } else if count('\u{600}', '\u{6ff}') >= 3 {
+        Some("ar")
+    } else if count('\u{900}', '\u{97f}') >= 3 {
+        Some("hi")
+    } else {
+        None
+    }
+}
+
+/// The language a line looks to be in, out of those installed. Latin ones need
+/// two of their everyday words, so ordinary English is left alone.
+fn guess(text: &str, installed: impl Fn(&str) -> bool) -> Option<&'static str> {
+    if let Some(lang) = script(text) {
+        return Some(lang).filter(|l| installed(l));
+    }
     let flat: String = text.to_lowercase().chars().map(plain).collect();
     let words: Vec<&str> = flat.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).collect();
     WORDS
         .iter()
-        .filter(|(lang, _)| offered.iter().any(|(have, _)| have == lang))
         .map(|&(lang, known)| (words.iter().filter(|w| known.split(' ').any(|k| k == **w)).count(), lang))
+        .filter(|&(hits, lang)| hits >= 2 && installed(lang))
         .max_by_key(|&(hits, _)| hits)
-        .filter(|&(hits, _)| hits >= 2)
         .map(|(_, lang)| lang)
 }
 
@@ -84,54 +112,52 @@ fn parts(line: &str) -> (&str, &str) {
     ("", line)
 }
 
+fn ready(dir: &Path, lang: &str) -> bool {
+    dir.join(lang).join("config.yml").is_file()
+}
+
+fn engine(pack: &Path) -> PathBuf {
+    pack.with_file_name(if cfg!(windows) { "engine.exe" } else { "engine" })
+}
+
 /// Takes one incoming chat line, and translates it later if it needs it.
-pub fn offer(line: &str, me: &str) {
+pub fn offer(line: &str, me: &str, dir: &Path) {
     let (from, text) = parts(line);
     if !me.is_empty() && from.contains(me) || text.len() > 400 || text.contains('§') {
         return;
     }
-    let found = {
-        let have = lock(&HAVE);
-        guess(text, &have).and_then(|lang| have.iter().find(|(l, _)| l == lang).map(|(_, m)| (lang, m.clone())))
-    };
-    if let Some((lang, model)) = found {
-        send(Job::Line { model, lang, from: from.to_string(), text: text.to_string() });
+    if let Some(lang) = guess(text, |l| ready(dir, l)) {
+        send(Job { pack: dir.join(lang), lang, from: from.to_string(), text: text.to_string() });
     }
 }
 
 /// Answers `.translate`, `.translate list`, `.translate get es` and
-/// `.translate remove es`. Slow answers arrive through [`take`].
-pub fn command(args: &str) -> String {
-    if find().is_none() {
-        return "Install translateLocally first (translatelocally.com), then type .translate again".to_string();
-    }
+/// `.translate remove es`. A download is passed to the Java side as a line
+/// starting with U+0001, which no translation can contain.
+pub fn command(args: &str, dir: &Path) -> String {
     let mut words = args.split_whitespace();
     let (verb, lang) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-    let code = lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_lowercase());
+    let known = LANGS.split(' ').any(|l| l == lang);
     match verb {
         "" => {
-            send(Job::Refresh);
-            "Checking your language packs...".to_string()
+            let have: Vec<&str> = LANGS.split(' ').filter(|l| ready(dir, l)).collect();
+            if have.is_empty() {
+                "No language packs yet. Try .translate list".to_string()
+            } else {
+                format!("Translating into English from: {}", have.join(", "))
+            }
         }
-        "list" => {
-            send(Job::Available);
-            "Asking which packs can be downloaded...".to_string()
+        "list" => format!("Get one with .translate get: {LANGS}"),
+        "get" if known => {
+            say(format!("\u{1}{lang}\u{1}{}", dir.display()));
+            format!("Downloading the {lang} pack...")
         }
-        "get" if code => {
-            send(Job::Get(lang.to_string()));
-            format!("Downloading the {lang} pack, this can take a minute...")
-        }
-        "remove" if code => {
-            send(Job::Remove(lang.to_string()));
-            format!("Removing the {lang} pack...")
-        }
+        "remove" if known => match std::fs::remove_dir_all(dir.join(lang)) {
+            Ok(()) => format!("Removed the {lang} pack"),
+            Err(_) => format!("There is no {lang} pack to remove"),
+        },
         _ => "Type .translate, .translate list, .translate get es, or .translate remove es".to_string(),
     }
-}
-
-/// Reads what is installed, once, so chat can be matched without being asked.
-pub fn wake() {
-    STARTED.call_once(|| send(Job::Quiet));
 }
 
 /// Everything ready to be shown.
@@ -168,94 +194,28 @@ fn send(job: Job) {
     }
 }
 
-fn work(job: Job) {
-    let Some(program) = find() else { return };
-    match job {
-        Job::Line { model, lang, from, text } => {
-            if let Some(english) = run(&program, &["-m", &model], &text, 20) {
-                let english: String = english.trim().chars().filter(|c| !c.is_control() && *c != '§').take(300).collect();
-                if !english.is_empty() && !english.eq_ignore_ascii_case(&text) {
-                    say(format!("[{lang}] {from}{english}"));
-                }
-            }
-        }
-        Job::Quiet => {
-            installed(&program);
-        }
-        Job::Refresh => {
-            let have = installed(&program);
-            if have.is_empty() {
-                say("No language packs yet. Try .translate list".to_string());
-            } else {
-                let names: Vec<&str> = have.iter().map(|(l, _)| l.as_str()).collect();
-                say(format!("Translating into English from: {}", names.join(", ")));
-            }
-        }
-        Job::Available => {
-            let found = run(&program, &["-a"], "", 60).map(|t| models(&t)).unwrap_or_default();
-            let names: Vec<&str> = found.iter().map(|(l, _)| l.as_str()).collect();
-            say(if names.is_empty() {
-                "Nothing new to download, or no connection".to_string()
-            } else {
-                format!("Packs you can get with .translate get: {}", names.join(", "))
-            });
-        }
-        Job::Get(lang) => {
-            let found = run(&program, &["-a"], "", 60).map(|t| models(&t)).unwrap_or_default();
-            let done = found
-                .iter()
-                .find(|(l, _)| *l == lang)
-                .is_some_and(|(_, model)| run(&program, &["-d", model], "", 600).is_some());
-            installed(&program);
-            say(if done { format!("The {lang} pack is ready") } else { format!("Could not get a {lang} pack") });
-        }
-        Job::Remove(lang) => {
-            for (l, model) in installed(&program) {
-                if l == lang {
-                    run(&program, &["-r", &model], "", 60);
-                }
-            }
-            installed(&program);
-            say(format!("Removed the {lang} pack"));
+fn work(Job { pack, lang, from, text }: Job) {
+    if let Some(english) = run(&pack, &text, 30) {
+        let english: String = english.trim().chars().filter(|c| !c.is_control() && *c != '§').take(300).collect();
+        if !english.is_empty() && !english.eq_ignore_ascii_case(&text) {
+            say(format!("[{lang}] {from}{english}"));
         }
     }
 }
 
-fn installed(program: &Path) -> Vec<(String, String)> {
-    let found = run(program, &["-l"], "", 30).map(|t| models(&t)).unwrap_or_default();
-    *lock(&HAVE) = found.clone();
-    found
-}
-
-/// Picks the into-English models out of a listing, one for each language and
-/// the small one where there is a choice. Lines end "... -m es-en-tiny".
-fn models(listing: &str) -> Vec<(String, String)> {
-    let mut found: Vec<(String, String)> = Vec::new();
-    for name in listing.lines().filter_map(|l| l.split_whitespace().last()) {
-        let mut bits = name.split('-');
-        let (Some(from), Some("en")) = (bits.next(), bits.next()) else { continue };
-        let safe = name.len() <= 24 && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
-        if !safe || from.len() != 2 {
-            continue;
-        }
-        match found.iter_mut().find(|(l, _)| l == from) {
-            Some(old) if name.ends_with("-tiny") => old.1 = name.to_string(),
-            Some(_) => {}
-            None => found.push((from.to_string(), name.to_string())),
-        }
-    }
-    found
-}
-
-/// Runs the translator, giving up after `seconds`.
-fn run(program: &Path, args: &[&str], input: &str, seconds: u64) -> Option<String> {
-    let mut child = Command::new(program)
-        .args(args)
+/// Runs the engine on one pack, giving up after `seconds`.
+fn run(pack: &Path, input: &str, seconds: u64) -> Option<String> {
+    let mut command = Command::new(engine(pack));
+    command
+        .args(["--model-config-paths", "config.yml"])
+        .current_dir(pack)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    // without this Windows opens a console window over the game
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let mut child = command.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let _ = stdin.write_all(input.as_bytes()).and_then(|()| stdin.write_all(b"\n"));
     drop(stdin);
@@ -281,41 +241,27 @@ fn run(program: &Path, args: &[&str], input: &str, seconds: u64) -> Option<Strin
     }
 }
 
-/// Where translateLocally usually ends up. Only full paths are used, so a
-/// program dropped into the game folder is never picked up by accident.
-fn find() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "translateLocally.exe" } else { "translateLocally" };
-    let mut places: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    for var in ["ProgramFiles", "LOCALAPPDATA"] {
-        if let Some(base) = std::env::var_os(var) {
-            places.push(Path::new(&base).join("translateLocally"));
-        }
-    }
-    places.push(PathBuf::from("/Applications/translateLocally.app/Contents/MacOS"));
-    places.into_iter().filter(|p| p.is_absolute()).map(|p| p.join(name)).find(|p| p.is_file())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn spots_the_language_and_leaves_english() {
-        let have = [("es".to_string(), "es-en-tiny".to_string()), ("de".to_string(), "de-en-tiny".to_string())];
-        assert_eq!(guess("hola, ¿dónde estás? gracias", &have), Some("es"));
-        assert_eq!(guess("ich bin nicht da", &have), Some("de"));
-        assert_eq!(guess("anyone want to trade some iron?", &have), None);
-        assert_eq!(guess("bonjour merci", &have), None);
+        let have = |l: &str| ["es", "de", "ru"].contains(&l);
+        assert_eq!(guess("hola, ¿dónde estás? gracias", have), Some("es"));
+        assert_eq!(guess("ich bin nicht da", have), Some("de"));
+        assert_eq!(guess("привет всем", have), Some("ru"));
+        assert_eq!(guess("こんにちは", have), None);
+        assert_eq!(guess("anyone want to trade some iron?", have), None);
+        assert_eq!(guess("bonjour merci", have), None);
         assert_eq!(parts("<Steve> hola: amigo"), ("<Steve> ", "hola: amigo"));
     }
 
     #[test]
-    fn reads_the_model_list() {
-        let text = "Czech-English type: base version: 1; To invoke do -m cs-en-base\n\
-                    Czech-English type: tiny version: 1; To invoke do -m cs-en-tiny\n\
-                    English-Czech type: tiny version: 1; To invoke do -m en-cs-tiny\n";
-        assert_eq!(models(text), vec![("cs".to_string(), "cs-en-tiny".to_string())]);
+    fn only_known_packs_are_touched() {
+        let dir = std::env::temp_dir().join("rusting-no-packs");
+        assert!(command("remove ..", &dir).starts_with("Type"));
+        assert!(command("get xx", &dir).starts_with("Type"));
+        assert!(command("", &dir).starts_with("No language"));
     }
 }

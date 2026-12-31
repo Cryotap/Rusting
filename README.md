@@ -265,13 +265,13 @@ controller with a gyro. Controller support does not work on Android.
 
 ## Chat translation
 
-Foreign chat is shown again in English, translated on your own computer. Nothing is sent anywhere.
+Foreign chat is shown again in English. It is translated on your own computer, so no chat is sent anywhere, and there is nothing to install.
 
-1. Install [translateLocally](https://translatelocally.com) (Windows, Linux, Mac).
-2. In game, type `.translate list` to see the language packs, then `.translate get es` (or another code).
-3. `.translate remove es` deletes a pack. The toggle is under Tweaks in the menu.
+- `.translate list` shows the 25 languages.
+- `.translate get es` downloads one (about 15 to 35 MB). The first one also brings the translator itself.
+- `.translate remove es` deletes it. The toggle is under Tweaks.
 
-It only translates into English, and only lines with a couple of common words of an installed language, so very short messages are left alone. It does not work in the Zalith (Android) version.
+Every download is checked against a SHA-256 built into the client. The translator is [bergamot-translator](https://github.com/browsermt/bergamot-translator) and the models are Mozilla's Firefox translation models, both MPL 2.0. Short messages in Latin alphabets are left alone, so ordinary English is not mangled. It runs on Windows, Mac and 64-bit Intel or AMD Linux, not in the Zalith (Android) version.
 
 ## Streaming
 
