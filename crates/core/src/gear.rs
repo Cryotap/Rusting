@@ -193,6 +193,26 @@ pub struct Damage {
     taken: Option<(f32, u64)>,
 }
 
+/// A small square over each ore, with the distance for the one being looked at.
+pub fn ores(out: &mut Writer, f: &Frame) {
+    let mut aimed: Option<(i32, i32, i32, f64)> = None;
+    for &(at, colour) in &f.ores {
+        let Some((x, y, depth)) = f.view.project(at, f.width, f.height) else { continue };
+        if x < 0 || x > f.width || y < 0 || y > f.height {
+            continue;
+        }
+        out.rect(x - 3, y - 3, 6, 6, 0xc000_0000);
+        out.rect(x - 2, y - 2, 4, 4, colour);
+        let off = (x - f.width / 2).pow(2) + (y - f.height / 2).pow(2);
+        if off < 24 * 24 && aimed.is_none_or(|best| off < best.0) {
+            aimed = Some((off, x, y, depth));
+        }
+    }
+    if let Some((_, x, y, depth)) = aimed {
+        out.text(x, y + 6, 0xffff_ffff, true, &format!("{depth:.0}m"));
+    }
+}
+
 /// How long after the last hit anything stays on screen.
 const SHOWN_MS: u64 = 4000;
 

@@ -15,7 +15,7 @@ final class Sights {
     private static final double NEAR = 3;
 
     static void look(Minecraft mc, Client client) {
-        if (!client.damage() || mc.player == null || mc.level == null) {
+        if (!(client.damage() || client.xray()) || mc.player == null || mc.level == null) {
             client.view(0, 0, 0, 0, 0, 0);
             return;
         }
@@ -46,6 +46,9 @@ final class Sights {
         client.view(eye.x, eye.y, eye.z, camera.getYRot(), camera.getXRot(), fov);
         //#endif
         //#endif
+        if (!client.damage()) {
+            return;
+        }
         for (var entity : mc.level.entitiesForRendering()) {
             // only what you could see anyway: nothing hidden, nothing through walls
             if (!(entity instanceof LivingEntity alive) || entity == mc.player || entity instanceof ArmorStand

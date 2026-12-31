@@ -166,6 +166,10 @@ modules! {
         &["Reaches further:", "banned on every server"];
     TIRELESS = "tireless", "Unlimited sprint (your worlds)", Tweaks, false,
         &["No hunger while on:", "banned on almost all servers"];
+    XRAY = "xray", "Ore x-ray (your worlds)", Tweaks, false,
+        &["Shows ores through walls:", "banned on almost all servers"];
+    AIM = "aim", "Aim assist (your worlds)", Tweaks, false,
+        &["Turns you to monsters:", "banned on every server"];
 }
 
 #[cfg(test)]

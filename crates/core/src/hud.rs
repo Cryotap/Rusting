@@ -30,6 +30,8 @@ pub struct Frame {
     pub view: gear::View,
     /// living things in sight, for the health over their heads
     pub mobs: Vec<gear::Mob>,
+    /// ores to mark: the middle of the block and its colour
+    pub ores: Vec<([f64; 3], u32)>,
 }
 
 /// Your own player's condition and pockets.
@@ -80,6 +82,7 @@ impl Frame {
             third_person: false,
             view: gear::View::default(),
             mobs: Vec::new(),
+            ores: Vec::new(),
             width: r.i32()?,
             height: r.i32()?,
             now_ms: r.u64()?,
@@ -141,6 +144,9 @@ impl Frame {
             let id = r.i32()?;
             let at = [r.f64()?, r.f64()?, r.f64()?];
             f.mobs.push(gear::Mob { id, at, health: r.f32()?, most: r.f32()?, near: r.u8()? != 0 });
+        }
+        for _ in 0..r.u8()? {
+            f.ores.push(([r.f64()?, r.f64()?, r.f64()?], r.i32()? as u32));
         }
         Some(f)
     }
@@ -244,6 +250,7 @@ impl Hud {
         if on[m::MIRROR] {
             gear::mirror(out, f, picks);
         }
+        gear::ores(out, f);
         // always fed, so a hit landed while a toggle was off is not reported late
         self.damage.draw(out, f, on[m::MOBHEALTH], on[m::TARGET]);
         if on[m::CROSSHAIR] && !f.third_person {

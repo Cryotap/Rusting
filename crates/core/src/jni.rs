@@ -357,6 +357,8 @@ impl Client {
                     u8::from(self.cfg.live[m::BRIDGE]),
                     u8::from(self.cfg.live[m::REACH]),
                     u8::from(self.cfg.live[m::TIRELESS]),
+                    u8::from(self.cfg.live[m::XRAY]),
+                    u8::from(self.cfg.live[m::AIM]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

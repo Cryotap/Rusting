@@ -118,7 +118,10 @@ public final class Client {
     private final double[] eye = new double[3];
     private float eyeYaw, eyePitch, eyeFov;
     private int mobCount;
-    private boolean damage, fastPlace, bridgeAssist, longReach, tireless;
+    private boolean damage, fastPlace, bridgeAssist, longReach, tireless, xray, aimAssist;
+    private static final int MOST_ORES = 48;
+    private final ByteBuffer ores = ByteBuffer.allocate(MOST_ORES * 28).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private int oreCount;
     private boolean autoSprint, ownCrosshair, goodGame, search, minimap;
 
     /** Whether containers get a search box. */
@@ -144,6 +147,27 @@ public final class Client {
 
     public boolean longReach() {
         return longReach;
+    }
+
+    public boolean xray() {
+        return xray;
+    }
+
+    public boolean aimAssist() {
+        return aimAssist;
+    }
+
+    public void clearOres() {
+        oreCount = 0;
+        ores.clear();
+    }
+
+    /** An ore to mark, at the middle of its block. The first ones given are kept. */
+    public void ore(double x, double y, double z, int colour) {
+        if (oreCount < MOST_ORES) {
+            oreCount++;
+            ores.putDouble(x).putDouble(y).putDouble(z).putInt(colour);
+        }
     }
 
     public boolean tireless() {
@@ -226,6 +250,7 @@ public final class Client {
         bridge.putString(k.biome());
         in.putDouble(eye[0]).putDouble(eye[1]).putDouble(eye[2]).putFloat(eyeYaw).putFloat(eyePitch).putFloat(eyeFov);
         in.put((byte) mobCount).put(mobs.array(), 0, mobs.position());
+        in.put((byte) oreCount).put(ores.array(), 0, ores.position());
         // drawing the live model draws cosmetics, which calls back into Rust and
         // reuses the reply buffer, so the list of things to draw is copied first
         ByteBuffer reply = bridge.send(Bridge.HUD);
@@ -598,7 +623,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = false;
             guards = 0;
             return;
         }
@@ -618,6 +643,8 @@ public final class Client {
         bridgeAssist = reply.get() != 0;
         longReach = reply.get() != 0;
         tireless = reply.get() != 0;
+        xray = reply.get() != 0;
+        aimAssist = reply.get() != 0;
         mask = reply.getShort();
     }
 
