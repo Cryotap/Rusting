@@ -165,7 +165,10 @@ jobs:
           done
           mv downloaded/rusting-linux-x86_64 bin/rusting
           chmod +x bin/rusting
-      - run: gradle -p java/${{ matrix.dir }} build -Pmc=${{ matrix.mc }} -Papi=${{ matrix.api }} ${{ matrix.flags }}
+      # the download servers refuse a request now and then, so try again before giving up
+      - run: |
+          gradle -p java/${{ matrix.dir }} build -Pmc=${{ matrix.mc }} -Papi=${{ matrix.api }} ${{ matrix.flags }} ||
+            { sleep 60; gradle -p java/${{ matrix.dir }} build -Pmc=${{ matrix.mc }} -Papi=${{ matrix.api }} ${{ matrix.flags }}; }
       - name: make the Android modpack for Zalith
         run: |
           jar=$(ls java/${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources | head -n 1)
