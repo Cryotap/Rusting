@@ -178,6 +178,7 @@ modules! {
     STREAMGUARD = "streamguard", "Hide details while streaming", Safety, true, &[];
     CONTROLLER = "controller", "Controller support", Tweaks, false, &[];
     TRANSLATE = "translate", "Translate chat (.translate)", Tweaks, false, &[];
+    PEEK = "peek", "Shulker box preview", Tweaks, true, &[];
 }
 
 /// Whether sharing a world switches this off. Schematics are the player's own

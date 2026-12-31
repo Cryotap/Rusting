@@ -33,7 +33,7 @@
   main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5rem;text-align:center;padding:1rem}
   h1{font-weight:200;font-size:5rem;line-height:1;letter-spacing:.34em;text-indent:.34em}
   h1+p{color:var(--accent);letter-spacing:.8em;text-indent:.8em;font-size:.9rem;margin-top:-.8rem}
-  #versions{padding:.55rem 1.4rem;border-radius:99px;border:1px solid #ffffff1c;background:var(--base);color:#fff;font:inherit;cursor:pointer}
+  #versions,#language{padding:.55rem 1.4rem;border-radius:99px;border:1px solid #ffffff1c;background:var(--base);color:#fff;font:inherit;cursor:pointer}
   #play{display:flex;align-items:center;justify-content:center;gap:1rem;min-width:18rem;padding:1.1rem 3rem;border-radius:99px;
     background:var(--accent);color:#0c0a09;font-size:1.5rem;font-weight:600;letter-spacing:.16em;box-shadow:0 .6rem 3rem -1rem var(--accent);transition:transform .15s}
   #play::before{content:"";border:.55rem solid transparent;border-left:.85rem solid currentColor;margin-right:-.55rem}
@@ -95,6 +95,7 @@
 </div>
 <div class="panel" id="themes" hidden></div>
 <div class="panel" id="settings" hidden>
+  <div class="row"><span>Language</span><select id="language" aria-label="Language"></select></div>
   <h2>Java and memory</h2>
   <div id="javas"></div>
   <div class="row"><span>Memory</span><input type="range" id="memory" min="1024" step="256" aria-label="Memory for the game"><span id="amount"></span><button id="auto">Automatic</button></div>
@@ -124,6 +125,71 @@
   const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   let version = "1.21.1", last = null, drawn = "", painted = "", dressed = "", resting = false;
 
+  // The page is written in English; other languages are swapped in as it is drawn.
+  const codes = "es fr de it pt nl pl ru uk tr cs sv da nb fi ro hu el ja ko zh ar hi id vi".split(" ");
+  const originals = new WeakMap();
+  let words = {}, patterns = [], spoken = null;
+
+  function translate(text) {
+    const plain = text.trim();
+    if (!plain) return text;
+    if (Object.hasOwn(words, plain)) return text.replace(plain, () => words[plain]);
+    for (const [shape, into] of patterns) {
+      const found = plain.match(shape);
+      let gap = 0;
+      if (found) return into.replace(/\{\}/g, () => found[++gap]);
+    }
+    return text;
+  }
+
+  // remembers the English, so the language can be changed again
+  function swap(node, key, now, set) {
+    let kept = originals.get(node);
+    if (!kept) originals.set(node, kept = {});
+    if (!kept[key] || kept[key].shown !== now) kept[key] = { english: now, shown: now };
+    const next = translate(kept[key].english);
+    kept[key].shown = next;
+    if (next !== now) set(next);
+  }
+
+  function localise(root) {
+    if (root.nodeType === Node.TEXT_NODE) {
+      if (!root.parentElement?.closest("script,style")) swap(root, "text", root.data, v => root.data = v);
+      return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE || root.matches("script,style")) return;
+    for (const name of ["title", "aria-label", "placeholder"]) {
+      if (root.hasAttribute(name)) swap(root, name, root.getAttribute(name), v => root.setAttribute(name, v));
+    }
+    root.childNodes.forEach(localise);
+  }
+
+  new MutationObserver(changes => {
+    for (const change of changes) {
+      if (change.type === "childList") change.addedNodes.forEach(localise);
+      else localise(change.target);
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "aria-label", "placeholder"] });
+
+  async function speak(chosen) {
+    const own = navigator.language.slice(0, 2);
+    const lang = chosen || (own === "no" || own === "nn" ? "nb" : own);
+    if (!$("language").length) {
+      const named = c => new Intl.DisplayNames([c], { type: "language" }).of(c);
+      $("language").append(make("option", { value: "", textContent: "Automatic" }),
+        ...["en", ...codes].map(c => make("option", { value: c, textContent: named(c) })));
+    }
+    $("language").value = chosen;
+    if (lang === spoken) return;
+    spoken = lang;
+    const reply = await fetch(`/api/lang?l=${encodeURIComponent(lang)}`, { headers: { "X-Rusting": key } });
+    words = await reply.json();
+    patterns = Object.entries(words).filter(([en]) => en.includes("{}")).map(([en, into]) =>
+      [new RegExp(`^${en.split("{}").map(p => p.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&")).join("(.+)")}$`), into]);
+    document.documentElement.lang = lang;
+    localise(document.body);
+  }
+
   async function call(method, path, extra = "") {
     try {
       // centre of this window, where the sign-in window should open
@@ -149,6 +215,7 @@
     paint(s);
     wardrobe(s);
     configure(s.settings);
+    speak(s.settings.language);
     $("cancel").hidden = !s.signingIn;
     resting = s.signingIn || s.playing;
     rest();
@@ -210,6 +277,7 @@
   $("downloads").oninput = () => $("count").textContent = $("downloads").value;
   $("downloads").onchange = () => save("downloads", $("downloads").value);
   $("args").onchange = () => save("args", $("args").value);
+  $("language").onchange = () => save("language", $("language").value);
   $("open").onclick = () => call("POST", "folder");
   $("purge").onclick = () => call("POST", "purge");
 

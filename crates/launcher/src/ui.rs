@@ -343,6 +343,13 @@ fn decode(value: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The launcher's wording in one language, or nothing for English.
+fn words(lang: &str) -> String {
+    Json::parse(include_str!("../lang/lang.json"))
+        .and_then(|all| all.get(lang).map(Json::dump))
+        .unwrap_or_else(|| "{}".into())
+}
+
 fn settings_state(installed: Option<u64>) -> Json {
     let s = Settings::load();
     let javas = settings::JAVAS
@@ -361,6 +368,7 @@ fn settings_state(installed: Option<u64>) -> Json {
         ("downloads", Json::Num(s.downloads as f64)),
         ("java", Json::Arr(javas)),
         ("folder", text(&folder)),
+        ("language", text(&s.language)),
     ])
 }
 
@@ -511,6 +519,7 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
     }
     match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/api/state") => {}
+        ("GET", "/api/lang") => return (200, JSON, words(r.query.get("l").map_or("", String::as_str))),
         ("GET", "/api/preview") => return (200, JSON, preview(r.query.get("id").map_or("", String::as_str))),
         ("POST", "/api/cancel") => app.cancel.store(true, Ordering::SeqCst),
         ("POST", "/api/play") => app.job(move |a| play(a, mc)),

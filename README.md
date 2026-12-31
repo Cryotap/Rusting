@@ -263,6 +263,10 @@ pointer, A and X are left and right click, and B closes. Speed, dead zone, inver
 and gyro aim appear under Tweaks once it is on. Gyro needs 26.3 or newer and a
 controller with a gyro. Controller support does not work on Android.
 
+## Launcher languages
+
+The launcher follows your computer's language, or pick one under Settings. It covers English and 25 others. Apart from the main buttons the wording is machine translated, so expect some odd phrasing.
+
 ## Chat translation
 
 Foreign chat is shown again in English. It is translated on your own computer, so no chat is sent anywhere, and there is nothing to install.

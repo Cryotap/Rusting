@@ -12,4 +12,7 @@ public interface ContainerAccessor {
 
     @Accessor("topPos")
     int rusting$top();
+
+    @Accessor("hoveredSlot")
+    net.minecraft.world.inventory.Slot rusting$hovered();
 }

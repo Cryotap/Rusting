@@ -17,11 +17,17 @@ pub struct Settings {
     pub java: BTreeMap<u32, String>,
     pub args: String,
     pub downloads: u64,
+    /// Two letters, or empty to follow the computer.
+    pub language: String,
+}
+
+fn is_language(code: &str) -> bool {
+    code.len() == 2 && code.bytes().all(|b| b.is_ascii_lowercase())
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { memory: 0, java: BTreeMap::new(), args: String::new(), downloads: 24 }
+        Settings { memory: 0, java: BTreeMap::new(), args: String::new(), downloads: 24, language: String::new() }
     }
 }
 
@@ -44,6 +50,7 @@ impl Settings {
         out.memory = number("memory").map_or(0, clean_memory);
         out.downloads = number("downloads").map_or(out.downloads, |n| n.clamp(1, 50));
         out.args = j.get("args").and_then(Json::str).unwrap_or("").to_string();
+        out.language = j.get("language").and_then(Json::str).filter(|l| is_language(l)).unwrap_or("").to_string();
         for major in JAVAS {
             if let Some(path) = j.get(&format!("java{major}")).and_then(Json::str) {
                 out.java.insert(major, path.to_string());
@@ -57,6 +64,7 @@ impl Settings {
         map.insert("memory".to_string(), Json::Num(self.memory as f64));
         map.insert("downloads".to_string(), Json::Num(self.downloads as f64));
         map.insert("args".to_string(), Json::Str(self.args.clone()));
+        map.insert("language".to_string(), Json::Str(self.language.clone()));
         for (major, path) in &self.java {
             map.insert(format!("java{major}"), Json::Str(path.clone()));
         }
@@ -76,6 +84,7 @@ impl Settings {
                 }
                 self.args = value.to_string();
             }
+            "language" if value.is_empty() || is_language(value) => self.language = value.to_string(),
             "java25" | "java21" => {
                 let major = if key == "java25" { 25 } else { 21 };
                 if value.is_empty() {

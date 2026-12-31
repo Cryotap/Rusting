@@ -55,7 +55,7 @@ fn estimate(boxes: usize, marked: usize) -> Option<String> {
         0 => "0 playing now".into(),
         1 => "1 playing now".into(),
         n if n < 10 => format!("{n} playing now"),
-        n => format!("about {n} playing now"),
+        n => format!("~{n} playing now"),
     })
 }
 
@@ -240,7 +240,7 @@ mod tests {
                 node.send_to(&out, from).unwrap();
             }
         });
-        assert_eq!(count_from(&entry, now).as_deref(), Some("about 11 playing now"));
+        assert_eq!(count_from(&entry, now).as_deref(), Some("~11 playing now"));
     }
 
     #[test]

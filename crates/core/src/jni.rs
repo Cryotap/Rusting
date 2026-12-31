@@ -423,6 +423,7 @@ impl Client {
                     u8::from(self.cfg.live[m::AIM]),
                     u8::from(self.cfg.live[m::SCHEMVIEW]),
                     u8::from(self.cfg.live[m::SCHEMBUILD]),
+                    u8::from(self.cfg.live[m::PEEK]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
                 let channel = if self.cfg.live[m::TWITCH] { self.cfg.twitch.as_str() } else { "" };

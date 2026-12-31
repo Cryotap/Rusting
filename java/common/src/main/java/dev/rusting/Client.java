@@ -118,7 +118,7 @@ public final class Client {
     private final double[] eye = new double[3];
     private float eyeYaw, eyePitch, eyeFov;
     private int mobCount;
-    private boolean damage, fastPlace, bridgeAssist, longReach, tireless, xray, aimAssist, schemView, schemBuild;
+    private boolean damage, fastPlace, bridgeAssist, longReach, tireless, xray, aimAssist, schemView, schemBuild, peek;
     private static final int MOST_GHOSTS = 256;
     private final ByteBuffer ghosts = ByteBuffer.allocate(MOST_GHOSTS * 15).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private int ghostCount;
@@ -179,6 +179,10 @@ public final class Client {
 
     public boolean schemView() {
         return schemView;
+    }
+
+    public boolean peek() {
+        return peek;
     }
 
     public boolean schemBuild() {
@@ -754,7 +758,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = schemView = schemBuild = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = schemView = schemBuild = peek = false;
             guards = 0;
             Mask.active = false;
             controller = false;
@@ -782,6 +786,7 @@ public final class Client {
         aimAssist = reply.get() != 0;
         schemView = reply.get() != 0;
         schemBuild = reply.get() != 0;
+        peek = reply.get() != 0;
         mask = reply.getShort();
         String channel = "";
         boolean hide = false;

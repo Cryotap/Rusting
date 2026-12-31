@@ -1,0 +1,95 @@
+Settings
+Close Rusting
+Close
+CLIENT
+Minecraft version
+PLAY
+Cancel sign-in
+No sign-in window? Open it in your browser
+Wearing a cosmetic adds a small hidden code to your Minecraft skin so other Rusting players can see it. 'Show mine to others' turns that off.
+Animated 3D preview. Drag to turn.
+Java and memory
+Memory
+Memory for the game
+Automatic
+The most memory the game may use.
+Java arguments
+Extra arguments, such as -XX:+UseZGC
+Resources
+Game folder
+Open
+Downloads at once
+Cached version details
+Clear cache
+Language
+Mods
+Cosmetics
+Themes
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+An estimate of how many people have the game open with Rusting
+The launcher has closed. Open it again.
+Signed in
+Sign in with Microsoft to play
+Sign out
+Sign in
+Automatic: Rusting downloads it
+Detect
+Java {} location
+Valid
+Not found
+Reported not allowed on Hypixel and anticheat servers
+Servers requiring signed chat may kick or block you
+Ember crown
+Gear wings
+Rust trail
+Rusting cloak
+Orbiting shards
+Ember aura
+Iron horns
+Fireflies
+Clockwork tail
+Show mine to others
+3D skin layers
+Top hat
+Iron mask
+Scarlet scarf
+Moth pet
+Frost aura
+Buy {}
+Not on sale yet
+Working
+Sign in using the window that just opened
+Signing in
+Checking mods
+Could not get the Rusting mod for {}. Check your internet and try again.
+Starting Minecraft
+Minecraft is running
+Minecraft is running without {}
+Ready
+Updating Rusting
+Could not update, so this version is still in use: {}
+Updated. Restarting
+Updated. Open Rusting again to use the new version.
+You already have that one
+That is not for sale
+That is not on sale yet
+Pay in your browser. It unlocks here within about 20 minutes.
+Saved
+Minecraft stopped with an error; see logs/launcher.log
+No Java {} found. Rusting downloads it for you when you play.
+Cleared {} KB
+Reading version details
+Downloading Java {}
+Downloading game files {}
+Downloading assets {}
+{} playing now
+no logs yet; start the game once first
+Sign-in cancelled
+sign-in timed out; press Sign in to try again
+sign-in was cancelled
+the sign-in window was closed
+your sign-in ran out; sign in again
+Microsoft refused the sign-in: {}
+Each Java argument has to start with a dash
+That is not a number
+could not download Fabric API, which Rusting needs; check your connection

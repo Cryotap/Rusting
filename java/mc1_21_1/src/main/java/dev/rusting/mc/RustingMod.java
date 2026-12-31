@@ -87,6 +87,7 @@ public final class RustingMod implements ClientModInitializer {
         Friends.register(client);
         PauseButton.register(client);
         Search.register(client);
+        Peek.register(client);
         Radar.register(client);
         Building.register(client);
         Abilities.register(client);
