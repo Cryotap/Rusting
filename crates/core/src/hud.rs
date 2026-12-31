@@ -27,6 +27,8 @@ pub struct Frame {
     pub vitals: Vitals,
     /// the camera is behind or in front of the player; filled in by the caller
     pub third_person: bool,
+    /// streaming software is open, so nothing that says where we are is shown
+    pub private: bool,
     pub view: gear::View,
     /// living things in sight, for the health over their heads
     pub mobs: Vec<gear::Mob>,
@@ -89,6 +91,7 @@ impl Frame {
     pub fn read(r: &mut Reader) -> Option<Frame> {
         let mut f = Frame {
             third_person: false,
+            private: false,
             view: gear::View::default(),
             mobs: Vec::new(),
             ores: Vec::new(),
@@ -217,7 +220,7 @@ impl Hud {
         }
         if on[m::COORDS] {
             let [x, y, z] = f.pos.map(|v| v.floor() as i64);
-            lines.push(format!("{x} {y} {z}"));
+            lines.push(if f.private { "Position hidden".to_string() } else { format!("{x} {y} {z}") });
         }
         if on[m::COMPASS] {
             lines.push(format!("Facing {}", facing(f.yaw)));

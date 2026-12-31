@@ -122,6 +122,8 @@ public final class Client {
     private static final int MOST_GHOSTS = 256;
     private final ByteBuffer ghosts = ByteBuffer.allocate(MOST_GHOSTS * 15).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private int ghostCount;
+    private final Twitch twitch = new Twitch();
+    private String channel = "";
     private static final int MOST_ORES = 48;
     private final ByteBuffer ores = ByteBuffer.allocate(MOST_ORES * 28).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private int oreCount;
@@ -317,6 +319,9 @@ public final class Client {
         hudReply.clear();
         hudReply.put(reply).flip();
         replay(hudReply, canvas);
+        if (!channel.isEmpty()) {
+            streamChat(h, canvas);
+        }
         if (flashTicks > 0) {
             canvas.text(h.width() / 2, h.height() / 2 + 14, 0xffd9a441, true, flash);
         }
@@ -324,6 +329,24 @@ public final class Client {
             int x = h.width() / 2;
             canvas.text(x, 24, 0xfff3eee9, true, "Rusting added a small code to your skin so others see your cosmetics.");
             canvas.text(x, 35, 0xffb0aaa4, true, "Turn this off under Cosmetics in the Rusting menu.");
+        }
+    }
+
+    /** Twitch chat, low on the right; it is only drawn, so clicks pass straight through. */
+    private void streamChat(Hud h, Canvas canvas) {
+        java.util.List<String> rows = new java.util.ArrayList<>();
+        for (String line : twitch.lines()) {
+            for (int at = 0; at < line.length(); at += 30) {
+                rows.add(line.substring(at, Math.min(line.length(), at + 30)));
+            }
+        }
+        rows = rows.subList(Math.max(0, rows.size() - 10), rows.size());
+        int left = h.width() - 188;
+        int top = h.height() - 52 - 10 * (rows.size() + 1);
+        canvas.rect(left - 4, top - 3, 188, 10 * (rows.size() + 1) + 5, 0x80161210);
+        canvas.text(left, top, 0xffa970ff, false, "Twitch: " + channel);
+        for (int i = 0; i < rows.size(); i++) {
+            canvas.text(left, top + 10 * (i + 1), 0xfff3eee9, false, rows.get(i));
         }
     }
 
@@ -685,6 +708,9 @@ public final class Client {
         if (reply.remaining() < 9) {
             layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = schemView = schemBuild = false;
             guards = 0;
+            Mask.active = false;
+            channel = "";
+            twitch.follow("");
             return;
         }
         layered = reply.get() != 0;
@@ -708,6 +734,17 @@ public final class Client {
         schemView = reply.get() != 0;
         schemBuild = reply.get() != 0;
         mask = reply.getShort();
+        String channel = "";
+        boolean hide = false;
+        if (reply.remaining() >= 2) {
+            hide = reply.get() != 0;
+            byte[] name = new byte[reply.get() & 0xff];
+            reply.get(name);
+            channel = new String(name, java.nio.charset.StandardCharsets.US_ASCII);
+        }
+        Mask.active = hide;
+        this.channel = channel;
+        twitch.follow(channel);
     }
 
     /** Everything to draw on one player this frame. */

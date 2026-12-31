@@ -174,6 +174,8 @@ modules! {
         &["Shows schematics:", "some servers ban it"];
     SCHEMBUILD = "schembuild", "Schematic build", Tweaks, false,
         &["Places blocks for you:", "banned on almost all servers"];
+    TWITCH = "twitch", "Twitch chat (.twitch name)", Hud, false, &[];
+    STREAMGUARD = "streamguard", "Hide details while streaming", Safety, true, &[];
 }
 
 /// Whether sharing a world switches this off. Schematics are the player's own

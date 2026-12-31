@@ -10,6 +10,7 @@
     "HurtShakeMixin",
     "LoginGateMixin",
     "ToastMixin",
+    "TeamMixin",
     "ZoomMixin",
     "PlayerSkinMixin"
   ],

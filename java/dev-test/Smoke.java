@@ -118,6 +118,14 @@ public class Smoke {
         Client.Want want = client.behave(new Client.State(false, false, false, 0, 0, 0, 0, 0, 60, 20, false, false));
         check(want.fpsCap() == 10, "background fps saver");
         check(!client.chatIn("", "hello", "Steve", "").hide(), "chat passes through");
+        check(dev.rusting.Mask.cover("Sending you to mini12A!").equals("Sending you to ***!"), "lobby code covered");
+        check(dev.rusting.Mask.cover("\u00a7712/31/26 m1\u00a7724BC").equals("12/31/26 ***"), "scoreboard code covered");
+        check(dev.rusting.Mask.cover("join 81.2.69.142:25565 or play.example.net").equals("join *** or ***"), "addresses covered");
+        check(dev.rusting.Mask.cover("gg, that was 100 to 3.5") == null, "ordinary talk kept");
+        check("Ann: see (link)".equals(dev.rusting.Twitch.said(
+                "@badges=;display-name=Ann :ann!ann@ann.tmi.twitch.tv PRIVMSG #me :see https://bad.example/x")), "twitch line read");
+        check(dev.rusting.Twitch.said(":tmi.twitch.tv 001 justinfan1 :Welcome") == null, "twitch notice ignored");
+        check(client.chatOut(false, ".twitch a b", 0, 0, 0, true).reply().startsWith("Type .twitch"), "bad channel refused");
         check(client.chatOut(false, "hi :heart:", 0, 0, 0, true).text().equals("hi :heart:"), "shorthand off by default");
         check(!client.chatIn("", "free nitro here", "Steve", "").warning().isEmpty(), "scam warning");
         check(!client.chatOut(false, "mail me a@example.com", 0, 0, 0, true).warning().isEmpty(), "contact guard");

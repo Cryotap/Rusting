@@ -21,6 +21,8 @@ pub struct Config {
     pub theme: usize,
     /// for the chat word filter; edit the list in rusting.json
     pub blocked_words: Vec<String>,
+    /// the Twitch channel whose chat is shown, empty for none
+    pub twitch: String,
 }
 
 impl Config {
@@ -51,6 +53,10 @@ impl Config {
                 .iter()
                 .map(|m| (m.slug.to_string(), m.library || flag("mods", m.slug, m.default_on)))
                 .collect(),
+            twitch: saved
+                .as_ref()
+                .and_then(|j| crate::stream::channel(j.get("twitch")?.str()?))
+                .unwrap_or_default(),
             blocked_words: saved
                 .as_ref()
                 .and_then(|j| j.get("blocked_words"))
@@ -98,6 +104,7 @@ impl Config {
             ("modules".to_string(), Json::Obj(modules)),
             ("mods".to_string(), Json::Obj(mods)),
             ("theme".to_string(), Json::Str(theme::ALL[self.theme].id.to_string())),
+            ("twitch".to_string(), Json::Str(self.twitch.clone())),
             (
                 "blocked_words".to_string(),
                 Json::Arr(self.blocked_words.iter().cloned().map(Json::Str).collect()),

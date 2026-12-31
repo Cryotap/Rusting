@@ -252,6 +252,17 @@ blocks you are carrying in your hotbar, within normal reach. It works on servers
 too, but almost all of them ban it, so it is switched off again every time you
 join. Blocks are matched by type; which way stairs or logs face is not copied.
 
+## Streaming
+
+* **Twitch chat:** type `.twitch channelname` in game to show that channel's chat
+  in a corner of the screen (`.twitch off` to stop). It reads over an encrypted
+  connection as a guest, so it needs no Twitch password and cannot post.
+* **Hide details while streaming:** on by default. While OBS, Streamlabs, XSplit,
+  Twitch Studio or PRISM is open, server codes and addresses in server messages
+  and the sidebar are covered, your position is hidden, and friends are not named.
+  Check your stream before relying on it: the F3 screen, screens where you type a
+  server address, and unusual code formats are not covered. Not on Android.
+
 ## Friends and messages
 
 Add a friend by typing their Java Edition username on the Friends page. They see

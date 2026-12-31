@@ -150,6 +150,8 @@ pub struct Menu {
     pub friends: Friends,
     pub chat: chat::Chat,
     pub schem: schematic::Work,
+    /// streaming software is open, so friends are not named
+    pub hide: bool,
     /// how far down the settings list has been scrolled
     scroll: i32,
     /// how far it can go, and the bar's track as (x, top, height)
@@ -178,6 +180,7 @@ impl Default for Menu {
             friends: Friends::default(),
             chat: chat::Chat::default(),
             schem: schematic::Work::default(),
+            hide: false,
             scroll: 0,
             reach: 0,
             track: (0, 0, 0),
@@ -320,7 +323,8 @@ impl Menu {
             let label = if friends.open { "Joinable: on" } else { "Joinable: off" };
             self.chip(out, s, s.w / 2 - 52, 30, 104, label, friends.open, TOGGLE_OPEN);
         }
-        let lines = wrap(&friends.note, ((s.w - 16) / 6).max(1) as usize);
+        let note = if self.hide { "Names are hidden while you stream" } else { friends.note.as_str() };
+        let lines = wrap(note, ((s.w - 16) / 6).max(1) as usize);
         for (i, line) in lines.iter().enumerate() {
             out.text(s.w / 2, 49 + i as i32 * 10, MUTED, true, line);
         }
@@ -349,7 +353,8 @@ impl Menu {
             let hot = friend.online && self.area(s.mouse, x, y, width, 22, Hit::Action(JOIN + n));
             pill(out, x, y, width, height, if hot { GLASS_HOT } else { GLASS });
             out.rect(x + 4, y + 9, 4, 4, if friend.online { 0xff4a_d66d } else { 0xff6b_6b6b });
-            match &friend.face {
+            let name = if self.hide { format!("Friend {}", i + 1) } else { friend.name.clone() };
+            match friend.face.as_ref().filter(|_| !self.hide) {
                 Some(face) => {
                     for (p, rgb) in face.chunks_exact(3).enumerate() {
                         let colour = 0xff00_0000 | u32::from(rgb[0]) << 16 | u32::from(rgb[1]) << 8 | u32::from(rgb[2]);
@@ -358,10 +363,10 @@ impl Menu {
                 }
                 None => out.rect(x + 12, y + 3, 16, 16, 0xff3d_3531),
             }
-            out.text(x + 32, y + 3, if friend.online { INK } else { MUTED }, false, &friend.name);
+            out.text(x + 32, y + 3, if friend.online { INK } else { MUTED }, false, &name);
             let room = ((width - 36) / 6).max(0) as usize;
             let line = if friend.online {
-                friend.world.clone()
+                if self.hide { "Hidden".to_string() } else { friend.world.clone() }
             } else if friend.linked {
                 "Not joinable".to_string()
             } else {
@@ -370,7 +375,7 @@ impl Menu {
             let line: String = line.chars().take(room).collect();
             out.text(x + 32, y + 13, if hot { accent() } else { FAINT }, false, &line);
             // after the name, so it wins over joining where they overlap
-            let gx = x + 36 + friend.name.len() as i32 * 6;
+            let gx = x + 36 + name.len() as i32 * 6;
             let over = self.area(s.mouse, gx, y + 1, 11, 11, Hit::Gear(i));
             icon(out, &GEAR, gx + 1, y + 2, if over || expanded { accent() } else { MUTED });
             if expanded {

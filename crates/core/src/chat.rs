@@ -107,7 +107,7 @@ impl Menu {
         out.field(USERNAME, left, y, width - 62);
         self.chip(out, s, left + width - 58, y, 58, "Add", true, ADD);
         y += 17;
-        if !chat.note.is_empty() {
+        if !chat.note.is_empty() && !self.hide {
             for line in wrap(&chat.note, (width / 6).max(1) as usize) {
                 out.text(s.w / 2, y, MUTED, true, &line);
                 y += 9;
@@ -117,7 +117,7 @@ impl Menu {
         // the first few only, so the friends below stay on screen
         for (i, name) in chat.requests.iter().take(3).enumerate() {
             pill(out, left, y, width, 16, GLASS);
-            out.text(left + 6, y + 4, INK, false, &fit(name, width - 104));
+            out.text(left + 6, y + 4, INK, false, &fit(if self.hide { "Someone" } else { name }, width - 104));
             self.chip(out, s, left + width - 98, y + 1, 46, "Accept", true, ACCEPT + i as u8);
             self.chip(out, s, left + width - 50, y + 1, 48, "Decline", false, DECLINE + i as u8);
             y += 18;
@@ -130,6 +130,12 @@ impl Menu {
         let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
         icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
+
+        if self.hide {
+            out.text(s.w / 2, s.h / 2 - 9, MUTED, true, "Chats are hidden while streaming");
+            out.text(s.w / 2, s.h / 2 + 3, MUTED, true, "software is open");
+            return;
+        }
 
         // taken out while drawing so it can be read while buttons are added
         let chat = std::mem::take(&mut self.chat);

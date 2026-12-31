@@ -191,6 +191,28 @@ impl Client {
         Some(())
     }
 
+    /// `.twitch name` shows that channel's chat, `.twitch off` stops.
+    fn twitch(&mut self, name: &str) -> String {
+        let reply = if name == "off" {
+            self.cfg.twitch.clear();
+            self.cfg.on[m::TWITCH] = false;
+            "Twitch chat is off".to_string()
+        } else if let Some(channel) = crate::stream::channel(name) {
+            self.cfg.on[m::TWITCH] = true;
+            self.cfg.twitch = channel;
+            format!("Showing Twitch chat for {}", self.cfg.twitch)
+        } else {
+            "Type .twitch then a channel name, or .twitch off".to_string()
+        };
+        self.cfg.refresh();
+        let _ = self.cfg.save();
+        reply
+    }
+
+    fn hiding(&self) -> bool {
+        crate::stream::hiding(self.cfg.live[m::STREAMGUARD])
+    }
+
     fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
         // nothing works until the account has been checked
         if self.auth != SIGNED_IN && matches!(op, MAP | SCHEMATIC | HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
@@ -202,9 +224,10 @@ impl Client {
             HUD => {
                 let mut f = Frame::read(r)?;
                 f.third_person = self.third_person;
+                f.private = self.hiding();
                 let state = ModState { x: f.pos[0], y: f.pos[1], z: f.pos[2], yaw: f.yaw, fps: f.fps };
                 let mut extra: Vec<String> = self.plugins.iter().filter_map(|p| p.line(&state)).collect();
-                if self.cfg.live[m::COMMANDS] {
+                if self.cfg.live[m::COMMANDS] && !f.private {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
                     extra.extend(self.tools.lines(f.pos, f.yaw, now));
                 }
@@ -228,6 +251,7 @@ impl Client {
                 let screen = Screen { w, h, mouse: (mx, my), ms, in_world };
                 self.watch.poll();
                 self.menu.mod_changes.clone_from(&self.watch.changes);
+                self.menu.hide = self.hiding();
                 self.menu.draw(&self.cfg, self.auth, screen, out);
             }
             CLICK => {
@@ -329,10 +353,13 @@ impl Client {
                 let ms = r.u64()?;
                 // commands arrive without their slash
                 let full = if command { format!("/{text}") } else { text.to_string() };
-                let reply = (!command && self.cfg.live[m::COMMANDS])
-                    .then(|| self.tools.run(text, pos, ms, &self.dir))
-                    .flatten()
-                    .unwrap_or_default();
+                let reply = match text.strip_prefix(".twitch").filter(|_| !command) {
+                    Some(name) if name.is_empty() || name.starts_with(' ') => self.twitch(name.trim()),
+                    _ => (!command && self.cfg.live[m::COMMANDS])
+                        .then(|| self.tools.run(text, pos, ms, &self.dir))
+                        .flatten()
+                        .unwrap_or_default(),
+                };
                 // something we answer ourselves is never sent, so it needs no guarding
                 let held = if reply.is_empty() { self.behave.guard(&self.cfg.live, &full, pos, in_world, ms) } else { None };
                 let expand = !command && self.cfg.live[m::SHORTHAND];
@@ -379,6 +406,8 @@ impl Client {
                     u8::from(self.cfg.live[m::SCHEMBUILD]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
+                let channel = if self.cfg.live[m::TWITCH] { self.cfg.twitch.as_str() } else { "" };
+                out.raw(&[&[u8::from(self.hiding()), channel.len() as u8], channel.as_bytes()]);
             }
             HOST => {
                 if r.u8()? != 0 {
