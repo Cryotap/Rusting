@@ -51,7 +51,7 @@ modules! {
     BREAKS = "breaks", "Break reminder", Assist, true, &[];
     ARMORHUD = "armorhud", "Armour HUD", Hud, true, &[];
     EFFECTS = "effects", "Effect timers", Hud, true, &[];
-    SATURATION = "saturation", "Saturation", Hud, true, &[];
+    SATURATION = "saturation", "Saturation bar", Hud, true, &[];
     ZOOM = "zoom", "Zoom (hold C)", Tweaks, false,
         &["Zoom is banned by some", "competitive/event servers"];
     NOHURT = "nohurt", "No hurt shake", Tweaks, false,

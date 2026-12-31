@@ -154,7 +154,9 @@ public final class RustingMod implements ClientModInitializer {
         client.hud(new Client.Hud(canvas.width(), canvas.height(), mc.getFps(), info == null ? -1 : info.getLatency(),
                 player.getX(), player.getY(), player.getZ(), player.getYRot(),
                 (int) (mc.level.getOverworldClockTime() % 24000), keys, left, max,
-                player.getFoodData().getSaturationLevel(), effectsNow, vitalsNow),
+                // no hunger bar in creative or on a mount, so nothing to sit under
+                mc.gameMode.canHurtPlayer() && !(player.getVehicle() instanceof net.minecraft.world.entity.LivingEntity)
+                        ? player.getFoodData().getSaturationLevel() : -1, effectsNow, vitalsNow),
                 Overlays.covered(mc) ? Canvas.hidden(canvas) : canvas);
     }
 

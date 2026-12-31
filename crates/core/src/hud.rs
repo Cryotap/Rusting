@@ -38,6 +38,16 @@ pub struct Frame {
     pub ghosts: Vec<Ghost>,
 }
 
+/// A thin line under the hunger bar, emptying the same way the hunger does.
+/// Java sends a negative amount when there is no hunger bar to sit under.
+fn saturation_bar(f: &Frame, out: &mut Writer) {
+    // the game's ten hunger icons span 81 pixels, ending 91 right of centre
+    let long = (f.saturation.clamp(0.0, 20.0) * 81.0 / 20.0).ceil() as i32;
+    if long > 0 {
+        out.rect(f.width / 2 + 91 - long, f.height - 30, long, 1, 0xffff9a1f);
+    }
+}
+
 pub struct Ghost {
     pub at: [i32; 3],
     pub kind: u16,
@@ -235,7 +245,7 @@ impl Hud {
             lines.push(format!("{} | {} cps", self.clicks[0].len(), self.clicks[1].len()));
         }
         if on[m::SATURATION] {
-            lines.push(format!("Saturation {:.1}", f.saturation));
+            saturation_bar(f, out);
         }
         if on[m::EFFECTS] {
             lines.extend(f.effects.iter().map(|(name, secs, amp)| effect_line(name, *secs, *amp)));
