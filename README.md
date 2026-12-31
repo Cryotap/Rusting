@@ -263,6 +263,16 @@ pointer, A and X are left and right click, and B closes. Speed, dead zone, inver
 and gyro aim appear under Tweaks once it is on. Gyro needs 26.3 or newer and a
 controller with a gyro. Controller support does not work on Android.
 
+## Chat translation
+
+Foreign chat is shown again in English, translated on your own computer. Nothing is sent anywhere.
+
+1. Install [translateLocally](https://translatelocally.com) (Windows, Linux, Mac).
+2. In game, type `.translate list` to see the language packs, then `.translate get es` (or another code).
+3. `.translate remove es` deletes a pack. The toggle is under Tweaks in the menu.
+
+It only translates into English, and only lines with a couple of common words of an installed language, so very short messages are left alone. It does not work in the Zalith (Android) version.
+
 ## Streaming
 
 * **Twitch chat:** type `.twitch channelname` in game to show that channel's chat

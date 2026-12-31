@@ -148,6 +148,7 @@ final class Tweaks {
     private void tick(Minecraft mc) {
         warnings.forEach(w -> say("[Rusting] " + w));
         warnings.clear();
+        client.takeTranslations().forEach(line -> say("[Rusting] " + line));
         var screen = mc.screen;
         sport(mc);
         boolean menu = screen instanceof TitleScreen || screen instanceof PauseScreen || screen instanceof RustingScreen;

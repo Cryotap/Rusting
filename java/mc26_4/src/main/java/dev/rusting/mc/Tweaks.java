@@ -146,6 +146,7 @@ final class Tweaks {
     private void tick(Minecraft mc) {
         warnings.forEach(w -> say("[Rusting] " + w));
         warnings.clear();
+        client.takeTranslations().forEach(line -> say("[Rusting] " + line));
         //#if >=26.2
         var screen = mc.gui.screen();
         //#else
