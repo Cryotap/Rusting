@@ -3,7 +3,7 @@
 //! network, and every request needs a secret made fresh at each start.
 
 use crate::settings::{self, Settings};
-use crate::{auth, game, mods, net, profile, update};
+use crate::{auth, game, mods, net, online, profile, update};
 use rusting_core::json::Json;
 use rusting_core::state::Config;
 use rusting_core::{cosmetics, model, modules, theme, thirdparty};
@@ -36,6 +36,8 @@ struct Status {
     /// the published shop and buyer lists
     shop: Vec<(String, u32, String)>,
     owners: String,
+    /// how many are playing, empty until known
+    online: String,
 }
 
 struct App {
@@ -437,6 +439,7 @@ fn state(app: &App, mc: &str) -> Json {
         ("player", text(&s.player)),
         ("busy", Json::Bool(s.busy)),
         ("playing", Json::Bool(s.playing)),
+        ("online", text(&s.online)),
         ("signingIn", Json::Bool(s.signing_in)),
         ("signedIn", Json::Bool(auth::signed_in())),
         ("closing", Json::Bool(app.closing.load(Ordering::SeqCst))),
@@ -751,6 +754,15 @@ pub fn run() -> Result<(), String> {
     std::thread::spawn(move || loop {
         refresh_shop(&shop);
         std::thread::sleep(Duration::from_secs(60));
+    });
+    let count = Arc::clone(&app);
+    std::thread::spawn(move || loop {
+        // not while the game has the computer's attention
+        if !count.status().playing {
+            let now = online::count().unwrap_or_default();
+            count.status().online = now;
+        }
+        std::thread::sleep(Duration::from_secs(180));
     });
     open_window(&url);
     }

@@ -253,3 +253,11 @@ Messages go straight from one game to the other when both are online and their
 routers allow it, sealed so only the two of you can read them. Otherwise they are
 left in the BitTorrent DHT and can take a minute. A direct line means friends'
 computers learn each other's internet address, as joining a world already does.
+
+## Player count
+
+The number in the launcher's bottom corner is an estimate. There is no Rusting
+server: while the game is open it writes the current time, and nothing else, into
+one of 64 shared slots on the public BitTorrent DHT every five minutes, and the
+launcher counts the fresh ones. As with any peer-to-peer traffic, the computers
+that store a slot can see the address it came from.

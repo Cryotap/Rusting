@@ -46,6 +46,9 @@
   #cancel{color:#ffffffa0;text-decoration:underline}
   body.still::before,body.still::after{animation-play-state:paused}
   footer{color:#ffffff55;font-size:.75rem}
+  .end{text-align:right}
+  #online{color:#ffffffb0;font-size:.85rem;min-height:1.5em}
+  #online:not(:empty)::before{content:"";display:inline-block;width:.5em;height:.5em;margin-right:.45em;border-radius:50%;background:#4ad66d}
   nav{display:flex;gap:.8rem}
   nav button{padding:.5rem 1.4rem;border-radius:99px;background:#ffffff12;color:#fff;font-size:.95rem}
   nav button:hover,nav button[aria-expanded=true]{background:#ffffff26}
@@ -109,7 +112,10 @@
     <button data-panel="themes" aria-expanded="false">Themes</button>
     <button id="account"></button>
   </nav>
-  <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+  <div class="end">
+    <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+    <p id="online" title="An estimate of how many people have the game open with Rusting"></p>
+  </div>
 </footer>
 <script>
   const key = "__KEY__";
@@ -135,6 +141,7 @@
     if (s.closing) window.close();
     $("who").textContent = s.player || (s.signedIn ? "Signed in" : "Sign in with Microsoft to play");
     $("message").textContent = s.message;
+    $("online").textContent = s.online;
     $("play").disabled = s.busy || s.playing;
     $("account").textContent = s.signedIn ? "Sign out" : "Sign in";
     $("link").hidden = !s.link.startsWith("https://login.microsoftonline.com/");

@@ -4,6 +4,7 @@ mod medic;
 mod mods;
 mod mrpack;
 mod net;
+mod online;
 mod profile;
 mod settings;
 mod ui;

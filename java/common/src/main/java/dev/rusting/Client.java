@@ -302,6 +302,7 @@ public final class Client {
                 }, new dev.rusting.p2p.Certificates(() -> playerKeys.get(), share::certificateKeys));
                 messenger.start(dev.rusting.p2p.Dht.PUBLIC);
                 requests.start(dev.rusting.p2p.Dht.PUBLIC);
+                dev.rusting.p2p.Beacon.start(dev.rusting.p2p.Dht.PUBLIC);
                 chat = new ChatView(social, messenger, requests);
             } catch (IOException | java.security.GeneralSecurityException e) {
                 return null;

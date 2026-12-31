@@ -34,6 +34,11 @@ public final class P2pTest {
         check(Arrays.equals(Keys.channel(ann, ben.publicKey(), ann.publicKey()).publicKey(),
                 Keys.channel(ben, ann.publicKey(), ann.publicKey()).publicKey()), "both sides meet in one place");
 
+        // the launcher reads the player count from these boxes without Java
+        check(Arrays.equals(dev.rusting.p2p.Beacon.targets(),
+                java.nio.file.Files.readAllBytes(java.nio.file.Path.of("crates/launcher/src/online.keys"))),
+                "the launcher looks in the same boxes");
+
         var world = new Presence.World("Ann's base", "26.4", InetAddress.getByName("81.2.69.142"), 25565);
         try (Dht dht = new Dht(entry)) {
             check(Presence.look(dht, ben, ann.publicKey(), 1000) == null, "nothing yet");
