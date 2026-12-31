@@ -1,0 +1,22 @@
+name: packs
+on:
+  push:
+    branches: [probe-engine]
+permissions:
+  contents: read
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - shell: bash
+        run: |
+          javac -encoding utf8 -d cls java/common/src/main/java/dev/rusting/*.java java/common/src/main/java/dev/rusting/p2p/*.java java/dev-test/PackTest.java
+          java -Dstdout.encoding=UTF-8 -cp cls PackTest
+          if [ "$RUNNER_OS" = Windows ]; then grep -a -o -i '[a-z0-9_-]*\.dll' packs-test/engine.exe | sort -u; fi

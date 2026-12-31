@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/launcher", "crates/example-mod"]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true
+# panics are caught at the JNI boundary, so unwinding has to stay on
+panic = "unwind"
