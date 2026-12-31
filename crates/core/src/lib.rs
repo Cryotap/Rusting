@@ -20,6 +20,7 @@ pub mod model;
 pub mod modules;
 pub mod plugin;
 pub mod replay;
+mod schematic;
 pub mod shield;
 pub mod state;
 pub mod theme;

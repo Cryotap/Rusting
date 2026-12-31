@@ -7,6 +7,7 @@ use crate::cosmetics;
 use crate::figure;
 use crate::jni::SIGNED_IN;
 use crate::modules::{self, Tab};
+use crate::schematic;
 use crate::state::Config;
 use crate::thirdparty;
 use crate::wire::Writer;
@@ -42,6 +43,7 @@ pub enum Page {
     Settings,
     Friends,
     Chat,
+    Schematics,
 }
 
 #[derive(Default)]
@@ -107,8 +109,19 @@ pub(crate) enum Hit {
     Theme(usize),
     /// step one of the `gear` choices on
     Cycle(usize),
+    Schematics,
+    Schematic(Plan),
     /// the scroll bar
     Bar,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Plan {
+    Load(usize),
+    /// axis and blocks
+    Move(usize, i32),
+    Here,
+    Clear,
 }
 
 struct Button {
@@ -121,6 +134,7 @@ struct Button {
 
 /// 9x9 bitmaps, one row per entry, high bit on the left.
 pub(crate) type Icon = [u16; 9];
+const PLAN: Icon = [0x1ff, 0x111, 0x111, 0x1ff, 0x111, 0x111, 0x1ff, 0, 0];
 const GRID: Icon = [0, 0x0ee, 0x0ee, 0x0ee, 0, 0x0ee, 0x0ee, 0x0ee, 0];
 const HAT: Icon = [0, 0x07c, 0x07c, 0x07c, 0x07c, 0x07c, 0x1ff, 0, 0];
 const PLAY: Icon = [0x040, 0x060, 0x070, 0x078, 0x07c, 0x078, 0x070, 0x060, 0x040];
@@ -135,6 +149,7 @@ pub struct Menu {
     pub page: Page,
     pub friends: Friends,
     pub chat: chat::Chat,
+    pub schem: schematic::Work,
     /// how far down the settings list has been scrolled
     scroll: i32,
     /// how far it can go, and the bar's track as (x, top, height)
@@ -162,6 +177,7 @@ impl Default for Menu {
             page: Page::Title,
             friends: Friends::default(),
             chat: chat::Chat::default(),
+            schem: schematic::Work::default(),
             scroll: 0,
             reach: 0,
             track: (0, 0, 0),
@@ -218,6 +234,8 @@ impl Menu {
             self.friends_page(&s, out);
         } else if self.page == Page::Chat {
             self.chat_page(&s, out);
+        } else if self.page == Page::Schematics {
+            self.schematics_page(cfg, &s, out);
         } else {
             self.settings(cfg, &s, out);
         }
@@ -364,6 +382,60 @@ impl Menu {
         self.friends = friends;
     }
 
+    fn schematics_page(&mut self, cfg: &Config, s: &Screen, out: &mut Writer) {
+        let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Settings(Section::Own(Tab::Tweaks)));
+        pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+        icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
+        out.text(s.w / 2, 13, INK, true, "Schematics");
+
+        let mid = s.w / 2;
+        let button = |menu: &mut Menu, out: &mut Writer, x: i32, y: i32, w: i32, label: &str, lit: bool, hit: Hit| {
+            let hot = menu.area(s.mouse, x, y, w, 14, hit);
+            pill(out, x, y, w, 14, if hot { GLASS_HOT } else { GLASS });
+            out.text(x + w / 2, y + 3, if lit { accent() } else if hot { INK } else { MUTED }, true, label);
+        };
+        let view = cfg.on[modules::SCHEMVIEW];
+        let build = cfg.on[modules::SCHEMBUILD];
+        button(self, out, mid - 108, 30, 104, if view { "View: on" } else { "View: off" }, view, Hit::Module(modules::SCHEMVIEW));
+        button(self, out, mid + 4, 30, 104, if build { "Build: on" } else { "Build: off" }, build, Hit::Module(modules::SCHEMBUILD));
+        out.text(mid, 48, WARN, true, "Building is banned on almost all servers");
+
+        let moves = [("X-", 0, -1), ("X+", 0, 1), ("Y-", 1, -1), ("Y+", 1, 1), ("Z-", 2, -1), ("Z+", 2, 1)];
+        for (i, (label, axis, by)) in moves.into_iter().enumerate() {
+            button(self, out, mid - 112 + i as i32 * 22, 60, 20, label, false, Hit::Schematic(Plan::Move(axis, by)));
+        }
+        button(self, out, mid + 22, 60, 52, "To me", false, Hit::Schematic(Plan::Here));
+        button(self, out, mid + 76, 60, 36, "Clear", false, Hit::Schematic(Plan::Clear));
+
+        let status = match (&self.schem.loaded, self.schem.origin) {
+            (Some((_, plan)), Some(at)) => {
+                let [w, h, l] = plan.size;
+                format!("{w}x{h}x{l}, {} blocks, at {} {} {}", plan.cells.len(), at[0], at[1], at[2])
+            }
+            (Some(_), None) => "Press To me to place it".to_string(),
+            _ if !self.schem.note.is_empty() => self.schem.note.clone(),
+            _ => "Pick a file from your schematics folder".to_string(),
+        };
+        out.text(mid, 78, MUTED, true, &status);
+
+        let files = std::mem::take(&mut self.schem.files);
+        if files.is_empty() {
+            out.text(mid, 96, FAINT, true, "Put .litematic or .schem files in the");
+            out.text(mid, 106, FAINT, true, "schematics folder of your game folder");
+        }
+        let top = 90;
+        let room = ((s.h - top - 6) / 16).max(1) as usize;
+        self.reach = files.len().saturating_sub(room) as i32 * 16;
+        self.scroll = self.scroll.clamp(0, self.reach);
+        let width = (s.w - 40).min(230);
+        for (row, (i, name)) in files.iter().enumerate().skip(self.scroll as usize / 16).take(room).enumerate() {
+            let shown: String = name.chars().take((width / 6 - 2).max(1) as usize).collect();
+            let lit = self.schem.loaded.as_ref().is_some_and(|(n, _)| n == name);
+            button(self, out, mid - width / 2, top + row as i32 * 16, width, &shown, lit, Hit::Schematic(Plan::Load(i)));
+        }
+        self.schem.files = files;
+    }
+
     fn sign_in(&mut self, auth: u8, s: &Screen, out: &mut Writer) {
         let top = (s.h / 2 - 68).max(10);
         wordmark(s.w / 2, top, out);
@@ -390,6 +462,14 @@ impl Menu {
         pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
         icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
 
+        let px = s.w - 48;
+        let hot = self.area(s.mouse, px, 8, 18, 18, Hit::Schematics);
+        pill(out, px, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+        icon(out, &PLAN, px + 5, 13, if hot { accent() } else { MUTED });
+        if hot {
+            out.text(px + 9, 29, MUTED, true, "Schematics");
+        }
+
         let fx = s.w - 26;
         let hot = self.area(s.mouse, fx, 8, 18, 18, Hit::Friends);
         pill(out, fx, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
@@ -400,7 +480,8 @@ impl Menu {
                     ("Mods", Section::Mods)];
         // on narrow screens the padding goes, and the row never runs under the back button
         let letters: i32 = tabs.iter().map(|(label, _)| label.len() as i32 * 6).sum();
-        let pad = if letters + tabs.len() as i32 * 6 + 60 > s.w { 0 } else { 6 };
+        // (the two buttons on the right need their room)
+        let pad = if letters + tabs.len() as i32 * 6 + 96 > s.w { 0 } else { 6 };
         let widths = tabs.map(|(label, _)| label.len() as i32 * 6 + pad);
         let mut x = (s.w / 2 - widths.iter().sum::<i32>() / 2).max(28);
         for ((label, section), width) in tabs.into_iter().zip(widths) {
@@ -483,7 +564,7 @@ impl Menu {
                 y[col] += height + 1;
                 continue;
             }
-            let barred = cfg.locked() && matches!(hit, Hit::Module(i) if modules::ALL[i].bannable());
+            let barred = cfg.locked() && matches!(hit, Hit::Module(i) if modules::barred(i));
             let on = on && !barred;
             let inside = s.mouse.0 >= x && s.mouse.0 < x + column && s.mouse.1 >= y[col] && s.mouse.1 < y[col] + height;
             if let (true, Hit::Module(i)) = (inside, hit) {
@@ -642,6 +723,21 @@ impl Menu {
                 self.page = Page::Friends;
                 (None, false)
             }
+            Some(Hit::Schematics) => {
+                self.page = Page::Schematics;
+                self.scroll = 0;
+                self.schem.refresh();
+                (None, false)
+            }
+            Some(Hit::Schematic(plan)) => {
+                match plan {
+                    Plan::Load(i) => self.schem.load(i),
+                    Plan::Move(axis, by) => self.schem.nudge(axis, by),
+                    Plan::Here => self.schem.place_here(),
+                    Plan::Clear => self.schem.unload(),
+                }
+                (None, false)
+            }
             Some(Hit::Chat) => {
                 self.page = Page::Chat;
                 (None, false)
@@ -657,7 +753,7 @@ impl Menu {
             }
             Some(Hit::Module(i)) => {
                 // a barred switch stays as the player left it
-                if cfg.locked() && modules::ALL[i].bannable() {
+                if cfg.locked() && modules::barred(i) {
                     return (None, false);
                 }
                 cfg.on[i] = !cfg.on[i];

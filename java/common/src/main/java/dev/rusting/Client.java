@@ -118,7 +118,10 @@ public final class Client {
     private final double[] eye = new double[3];
     private float eyeYaw, eyePitch, eyeFov;
     private int mobCount;
-    private boolean damage, fastPlace, bridgeAssist, longReach, tireless, xray, aimAssist;
+    private boolean damage, fastPlace, bridgeAssist, longReach, tireless, xray, aimAssist, schemView, schemBuild;
+    private static final int MOST_GHOSTS = 256;
+    private final ByteBuffer ghosts = ByteBuffer.allocate(MOST_GHOSTS * 15).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private int ghostCount;
     private static final int MOST_ORES = 48;
     private final ByteBuffer ores = ByteBuffer.allocate(MOST_ORES * 28).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private int oreCount;
@@ -168,6 +171,62 @@ public final class Client {
             oreCount++;
             ores.putDouble(x).putDouble(y).putDouble(z).putInt(colour);
         }
+    }
+
+    public boolean schemView() {
+        return schemView;
+    }
+
+    public boolean schemBuild() {
+        return schemBuild;
+    }
+
+    /** A block of the schematic, where it goes and which of the palette it is. */
+    public record Cell(int x, int y, int z, int kind) {
+    }
+
+    public record Plan(String[] palette, Cell[] near) {
+    }
+
+    /** The placed schematic around a position, closest blocks first. */
+    public Plan schematic(int x, int y, int z) {
+        bridge.in.putInt(x).putInt(y).putInt(z);
+        ByteBuffer reply = bridge.send(Bridge.SCHEMATIC);
+        if (reply.remaining() < 4) {
+            return new Plan(new String[0], new Cell[0]);
+        }
+        String[] palette = new String[reply.getShort() & 0xffff];
+        for (int i = 0; i < palette.length; i++) {
+            byte[] name = new byte[reply.getShort() & 0xffff];
+            reply.get(name);
+            palette[i] = new String(name, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        Cell[] near = new Cell[reply.getShort() & 0xffff];
+        for (int i = 0; i < near.length; i++) {
+            near[i] = new Cell(reply.getInt(), reply.getInt(), reply.getInt(), reply.getShort() & 0xffff);
+        }
+        return new Plan(palette, near);
+    }
+
+    public void clearGhosts() {
+        ghostCount = 0;
+        ghosts.clear();
+    }
+
+    /** A block still to be built, or with the wrong thing in its place. */
+    public void ghost(Cell cell, boolean wrong) {
+        if (ghostCount < MOST_GHOSTS) {
+            ghostCount++;
+            ghosts.putInt(cell.x()).putInt(cell.y()).putInt(cell.z()).putShort((short) cell.kind());
+            ghosts.put((byte) (wrong ? 1 : 0));
+        }
+    }
+
+    /** A world or server has just been joined. */
+    public void joined() {
+        bridge.send(Bridge.JOINED);
+        schemBuild = false;
+        clearGhosts();
     }
 
     public boolean tireless() {
@@ -251,6 +310,7 @@ public final class Client {
         in.putDouble(eye[0]).putDouble(eye[1]).putDouble(eye[2]).putFloat(eyeYaw).putFloat(eyePitch).putFloat(eyeFov);
         in.put((byte) mobCount).put(mobs.array(), 0, mobs.position());
         in.put((byte) oreCount).put(ores.array(), 0, ores.position());
+        in.putShort((short) ghostCount).put(ghosts.array(), 0, ghosts.position());
         // drawing the live model draws cosmetics, which calls back into Rust and
         // reuses the reply buffer, so the list of things to draw is copied first
         ByteBuffer reply = bridge.send(Bridge.HUD);
@@ -623,7 +683,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = schemView = schemBuild = false;
             guards = 0;
             return;
         }
@@ -645,6 +705,8 @@ public final class Client {
         tireless = reply.get() != 0;
         xray = reply.get() != 0;
         aimAssist = reply.get() != 0;
+        schemView = reply.get() != 0;
+        schemBuild = reply.get() != 0;
         mask = reply.getShort();
     }
 

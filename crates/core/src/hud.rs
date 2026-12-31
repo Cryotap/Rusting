@@ -32,6 +32,15 @@ pub struct Frame {
     pub mobs: Vec<gear::Mob>,
     /// ores to mark: the middle of the block and its colour
     pub ores: Vec<([f64; 3], u32)>,
+    /// blocks of the placed schematic that are not there yet, nearest first
+    pub ghosts: Vec<Ghost>,
+}
+
+pub struct Ghost {
+    pub at: [i32; 3],
+    pub kind: u16,
+    /// something else is in its place
+    pub wrong: bool,
 }
 
 /// Your own player's condition and pockets.
@@ -83,6 +92,7 @@ impl Frame {
             view: gear::View::default(),
             mobs: Vec::new(),
             ores: Vec::new(),
+            ghosts: Vec::new(),
             width: r.i32()?,
             height: r.i32()?,
             now_ms: r.u64()?,
@@ -147,6 +157,9 @@ impl Frame {
         }
         for _ in 0..r.u8()? {
             f.ores.push(([r.f64()?, r.f64()?, r.f64()?], r.i32()? as u32));
+        }
+        for _ in 0..r.u16()? {
+            f.ghosts.push(Ghost { at: [r.i32()?, r.i32()?, r.i32()?], kind: r.u16()?, wrong: r.u8()? != 0 });
         }
         Some(f)
     }

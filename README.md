@@ -242,6 +242,16 @@ Rusting Client is MIT. Third-party mods are not included in this repository or
 its builds. Your computer downloads them from Modrinth, each under its own
 licence.
 
+## Schematics
+
+Put `.litematic` or `.schem` files in the `schematics` folder of your game folder,
+then open the Rusting menu and press the grid button next to Friends. Pick a
+file, nudge it into place and turn on **View** to see what goes where: a tinted
+square for each missing block, red where the wrong one is. **Build** places
+blocks you are carrying in your hotbar, within normal reach. It works on servers
+too, but almost all of them ban it, so it is switched off again every time you
+join. Blocks are matched by type; which way stairs or logs face is not copied.
+
 ## Friends and messages
 
 Add a friend by typing their Java Edition username on the Friends page. They see

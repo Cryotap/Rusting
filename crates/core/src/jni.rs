@@ -28,6 +28,9 @@ pub const TICK: i32 = 2;
 pub const MENU: i32 = 3;
 pub const CLICK: i32 = 4;
 pub const OPEN: i32 = 5;
+/// The schematic blocks near a position.
+pub const SCHEMATIC: i32 = 26;
+pub const JOINED: i32 = 27;
 pub const PEERS: i32 = 6;
 pub const FLUSH: i32 = 8;
 pub const INFO: i32 = 9;
@@ -99,7 +102,11 @@ impl Client {
             dir: dir.clone(),
             hud: Hud::default(),
             behave: Behave::default(),
-            menu: Menu::default(),
+            menu: {
+                let mut menu = Menu::default();
+                menu.schem.folder = dir.join("schematics");
+                menu
+            },
             peers: HashMap::new(),
             owned: 0,
             recorder: None,
@@ -186,7 +193,7 @@ impl Client {
 
     fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
         // nothing works until the account has been checked
-        if self.auth != SIGNED_IN && matches!(op, MAP | HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
+        if self.auth != SIGNED_IN && matches!(op, MAP | SCHEMATIC | HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
             return Some(());
         }
         match op {
@@ -201,9 +208,18 @@ impl Client {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
                     extra.extend(self.tools.lines(f.pos, f.yaw, now));
                 }
+                if self.cfg.live[m::SCHEMVIEW] {
+                    self.menu.schem.draw(out, &f);
+                }
+                self.menu.schem.player = (f.pos, f.yaw);
                 self.hud.draw(&self.cfg.live, &self.cfg.picks, &f, &extra, out);
             }
             TICK => self.on_tick(r, out)?,
+            SCHEMATIC => self.menu.schem.near([r.i32()?, r.i32()?, r.i32()?], out),
+            JOINED => {
+                self.cfg.joined();
+                self.menu.schem.leave();
+            }
             MAP => self.hud.map.read(r)?,
             MENU => {
                 let (w, h, mx, my) = (r.i32()?, r.i32()?, r.i32()?, r.i32()?);
@@ -359,6 +375,8 @@ impl Client {
                     u8::from(self.cfg.live[m::TIRELESS]),
                     u8::from(self.cfg.live[m::XRAY]),
                     u8::from(self.cfg.live[m::AIM]),
+                    u8::from(self.cfg.live[m::SCHEMVIEW]),
+                    u8::from(self.cfg.live[m::SCHEMBUILD]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

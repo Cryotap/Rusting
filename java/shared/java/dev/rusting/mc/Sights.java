@@ -15,7 +15,7 @@ final class Sights {
     private static final double NEAR = 3;
 
     static void look(Minecraft mc, Client client) {
-        if (!(client.damage() || client.xray()) || mc.player == null || mc.level == null) {
+        if (!(client.damage() || client.xray() || client.schemView()) || mc.player == null || mc.level == null) {
             client.view(0, 0, 0, 0, 0, 0);
             return;
         }

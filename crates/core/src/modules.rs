@@ -170,6 +170,16 @@ modules! {
         &["Shows ores through walls:", "banned on almost all servers"];
     AIM = "aim", "Aim assist (your worlds)", Tweaks, false,
         &["Turns you to monsters:", "banned on every server"];
+    SCHEMVIEW = "schemview", "Schematic view", Tweaks, false,
+        &["Shows schematics:", "some servers ban it"];
+    SCHEMBUILD = "schembuild", "Schematic build", Tweaks, false,
+        &["Places blocks for you:", "banned on almost all servers"];
+}
+
+/// Whether sharing a world switches this off. Schematics are the player's own
+/// call wherever they are, so those two are left alone.
+pub fn barred(index: usize) -> bool {
+    ALL[index].bannable() && index != SCHEMVIEW && index != SCHEMBUILD
 }
 
 #[cfg(test)]

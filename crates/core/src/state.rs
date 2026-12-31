@@ -35,7 +35,9 @@ impl Config {
         };
         let theme = theme::index_of(saved.as_ref().and_then(|j| j.get("theme")?.str()).unwrap_or(""));
         theme::select(theme);
-        let on: Vec<bool> = modules::ALL.iter().map(|m| flag("modules", m.id, m.default_on)).collect();
+        let mut on: Vec<bool> = modules::ALL.iter().map(|m| flag("modules", m.id, m.default_on)).collect();
+        // building for you is asked for afresh every time
+        on[modules::SCHEMBUILD] = false;
         Config {
             theme,
             live: on.clone(),
@@ -58,6 +60,12 @@ impl Config {
         }
     }
 
+    /// On joining a world or server.
+    pub fn joined(&mut self) {
+        self.on[modules::SCHEMBUILD] = false;
+        self.refresh();
+    }
+
     pub fn locked(&self) -> bool {
         self.locked
     }
@@ -70,7 +78,7 @@ impl Config {
     /// Call after changing `on`.
     pub fn refresh(&mut self) {
         let locked = self.locked;
-        self.live = modules::ALL.iter().zip(&self.on).map(|(m, &on)| on && !(locked && m.bannable())).collect();
+        self.live = self.on.iter().enumerate().map(|(i, &on)| on && !(locked && modules::barred(i))).collect();
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -119,5 +127,11 @@ mod tests {
         assert!(cfg.live[m::FPS], "harmless ones carry on");
         cfg.lock(false);
         assert!(cfg.live[m::ZOOM]);
+        // schematics stay usable among others, but building waits to be asked
+        cfg.on[m::SCHEMBUILD] = true;
+        cfg.lock(true);
+        assert!(cfg.live[m::SCHEMBUILD]);
+        cfg.joined();
+        assert!(!cfg.live[m::SCHEMBUILD] && !cfg.on[m::SCHEMBUILD]);
     }
 }
