@@ -8,6 +8,7 @@ BASE = "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-trans
 LANGS = "es fr de it pt nl pl ru uk tr cs sv da nb fi ro hu el ja ko zh ar hi id vi".split()
 ORDER = ["tiny", "base-memory", "base"]
 MARK = "7531"
+NAMES = ("Rusting", "Minecraft", "Microsoft", "Java", "Mojang", "Hypixel", "Stripe", "Fabric")
 
 engine = pathlib.Path(sys.argv[1]).resolve()
 here = pathlib.Path(__file__).resolve().parent.parent / "crates/launcher/lang"
@@ -46,7 +47,9 @@ for lang in LANGS:
                                   input=line.replace("{}", MARK) + "\n", capture_output=True, encoding="utf-8").stdout.strip()
             done = done.replace(MARK, "{}")
             # a translation that lost the gap is no use
-            if done and done != line and done.count("{}") == line.count("{}"):
+            # nor is one that turned a product name into a word
+            kept = all(n in done for n in NAMES if n in line)
+            if done and done != line and kept and done.count("{}") == line.count("{}"):
                 table[line] = done
         table.update(words.get(lang, {}))
         out[lang] = table
