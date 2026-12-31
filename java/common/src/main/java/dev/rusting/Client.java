@@ -625,6 +625,21 @@ public final class Client {
             bridge.in.putDouble(a.x()).putDouble(a.y()).putDouble(a.z()).putFloat(a.yaw());
         }
         replay(bridge.send(Bridge.TICK), canvas);
+        if (ticks % 10 == 0) {
+            ByteBuffer r = bridge.send(Bridge.TRANSLATED);
+            while (r.remaining() >= 2) {
+                translated.add(takeString(r));
+            }
+        }
+    }
+
+    private final java.util.List<String> translated = new java.util.ArrayList<>();
+
+    /** Chat lines in English, and answers about language packs, not yet shown. */
+    public java.util.List<String> takeTranslations() {
+        java.util.List<String> lines = java.util.List.copyOf(translated);
+        translated.clear();
+        return lines;
     }
 
     private void syncPeers(List<Actor> actors, Supplier<String> token) {

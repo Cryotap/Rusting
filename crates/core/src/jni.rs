@@ -32,6 +32,7 @@ pub const OPEN: i32 = 5;
 /// The schematic blocks near a position.
 pub const SCHEMATIC: i32 = 26;
 pub const JOINED: i32 = 27;
+pub const TRANSLATED: i32 = 28;
 pub const PEERS: i32 = 6;
 pub const FLUSH: i32 = 8;
 pub const INFO: i32 = 9;
@@ -210,13 +211,21 @@ impl Client {
         reply
     }
 
+    /// Asking about translation also switches it on.
+    fn translate(&mut self, args: &str) -> String {
+        self.cfg.on[m::TRANSLATE] = true;
+        self.cfg.refresh();
+        let _ = self.cfg.save();
+        crate::translate::command(args)
+    }
+
     fn hiding(&self) -> bool {
         crate::stream::hiding(self.cfg.live[m::STREAMGUARD])
     }
 
     fn handle(&mut self, op: i32, r: &mut Reader, out: &mut Writer) -> Option<()> {
         // nothing works until the account has been checked
-        if self.auth != SIGNED_IN && matches!(op, MAP | SCHEMATIC | HUD | TICK | MODEL | SKIN | INFO | BEHAVE | CHAT_IN | CHAT_OUT) {
+        if self.auth != SIGNED_IN && matches!(op, MAP | SCHEMATIC | HUD | TICK | MODEL | SKIN | INFO | TRANSLATED | BEHAVE | CHAT_IN | CHAT_OUT) {
             return Some(());
         }
         match op {
@@ -243,6 +252,15 @@ impl Client {
             JOINED => {
                 self.cfg.joined();
                 self.menu.schem.leave();
+            }
+            TRANSLATED => {
+                let on = self.cfg.live[m::TRANSLATE];
+                if on {
+                    crate::translate::wake();
+                }
+                for line in crate::translate::take().iter().take(8) {
+                    out.raw(&[&(line.len() as u16).to_le_bytes(), line.as_bytes()]);
+                }
             }
             MAP => self.hud.map.read(r)?,
             MENU => {
@@ -337,6 +355,9 @@ impl Client {
                     None
                 };
                 let warning = warning.unwrap_or_default();
+                if !hide && on[m::TRANSLATE] && (key.is_empty() || key == "system") {
+                    crate::translate::offer(line, me);
+                }
                 out.raw(&[&(warning.len() as u16).to_le_bytes(), warning.as_bytes()]);
                 // once a minute at most, and only for lines the server itself sent
                 let recently = self.said_gg.is_some_and(|at| at.elapsed().as_secs() < 60);
@@ -356,6 +377,7 @@ impl Client {
                 let full = if command { format!("/{text}") } else { text.to_string() };
                 let reply = match text.strip_prefix(".twitch").filter(|_| !command) {
                     Some(name) if name.is_empty() || name.starts_with(' ') => self.twitch(name.trim()),
+                    _ if !command && (text == ".translate" || text.starts_with(".translate ")) => self.translate(&text[10..]),
                     _ => (!command && self.cfg.live[m::COMMANDS])
                         .then(|| self.tools.run(text, pos, ms, &self.dir))
                         .flatten()

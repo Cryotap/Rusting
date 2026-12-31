@@ -22,6 +22,7 @@ pub mod plugin;
 pub mod replay;
 mod schematic;
 mod stream;
+mod translate;
 pub mod shield;
 pub mod state;
 pub mod theme;
