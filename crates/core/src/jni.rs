@@ -355,6 +355,8 @@ impl Client {
                     u8::from(self.cfg.live[m::TARGET] || self.cfg.live[m::MOBHEALTH]),
                     u8::from(self.cfg.live[m::FASTPLACE]),
                     u8::from(self.cfg.live[m::BRIDGE]),
+                    u8::from(self.cfg.live[m::REACH]),
+                    u8::from(self.cfg.live[m::TIRELESS]),
                 ]]);
                 out.raw(&[&self.worn().to_le_bytes()]);
             }

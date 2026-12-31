@@ -118,7 +118,7 @@ public final class Client {
     private final double[] eye = new double[3];
     private float eyeYaw, eyePitch, eyeFov;
     private int mobCount;
-    private boolean damage, fastPlace, bridgeAssist;
+    private boolean damage, fastPlace, bridgeAssist, longReach, tireless;
     private boolean autoSprint, ownCrosshair, goodGame, search, minimap;
 
     /** Whether containers get a search box. */
@@ -140,6 +140,14 @@ public final class Client {
 
     public boolean fastPlace() {
         return fastPlace;
+    }
+
+    public boolean longReach() {
+        return longReach;
+    }
+
+    public boolean tireless() {
+        return tireless;
     }
 
     public boolean bridgeAssist() {
@@ -590,7 +598,7 @@ public final class Client {
     private void refreshInfo() {
         ByteBuffer reply = bridge.send(Bridge.INFO);
         if (reply.remaining() < 9) {
-            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = false;
+            layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = false;
             guards = 0;
             return;
         }
@@ -608,6 +616,8 @@ public final class Client {
         damage = reply.get() != 0;
         fastPlace = reply.get() != 0;
         bridgeAssist = reply.get() != 0;
+        longReach = reply.get() != 0;
+        tireless = reply.get() != 0;
         mask = reply.getShort();
     }
 

@@ -162,6 +162,10 @@ modules! {
     SEARCH = "search", "Inventory search", Tweaks, true, &[];
     MINIMAP = "minimap", "Minimap (terrain)", Hud, false,
         &["Maps are banned on some", "survival and PvP servers"];
+    REACH = "reach", "Longer reach (your worlds)", Tweaks, false,
+        &["Reaches further:", "banned on every server"];
+    TIRELESS = "tireless", "Unlimited sprint (your worlds)", Tweaks, false,
+        &["No hunger while on:", "banned on almost all servers"];
 }
 
 #[cfg(test)]
