@@ -118,6 +118,11 @@ public class Smoke {
         Client.Want want = client.behave(new Client.State(false, false, false, 0, 0, 0, 0, 0, 60, 20, false, false));
         check(want.fpsCap() == 10, "background fps saver");
         check(!client.chatIn("", "hello", "Steve", "").hide(), "chat passes through");
+        check(dev.rusting.Pad.stick(0.1f, 0.05f, 0, 0, 0.15f)[0] == 0, "stick dead zone");
+        check(Math.abs(dev.rusting.Pad.stick(1, 0, 0, 0, 0.15f)[0] - 1) < 1e-5f, "stick reaches full");
+        check(dev.rusting.Pad.stick(0.2f, 0, 0.2f, 0, 0.05f)[0] == 0, "drift calibrated out");
+        check(dev.rusting.Pad.slice(0, -1, 8) == 0 && dev.rusting.Pad.slice(1, 0, 8) == 2
+                && dev.rusting.Pad.slice(-0.7f, -0.7f, 8) == 7 && dev.rusting.Pad.slice(0, 0, 8) == -1, "radial wheel");
         check(dev.rusting.Mask.cover("Sending you to mini12A!").equals("Sending you to ***!"), "lobby code covered");
         check(dev.rusting.Mask.cover("\u00a7712/31/26 m1\u00a7724BC").equals("12/31/26 ***"), "scoreboard code covered");
         check(dev.rusting.Mask.cover("join 81.2.69.142:25565 or play.example.net").equals("join *** or ***"), "addresses covered");

@@ -23,8 +23,12 @@ pub const TEXT_COLOUR: usize = 3;
 pub const TEXT_STYLE: usize = 4;
 pub const MIRROR_SPOT: usize = 5;
 pub const MIRROR_SIZE: usize = 6;
+pub const PAD_SPEED: usize = 7;
+pub const PAD_DEAD: usize = 8;
+pub const PAD_INVERT: usize = 9;
+pub const PAD_GYRO: usize = 10;
 
-pub const CHOICES: [Choice; 7] = [
+pub const CHOICES: [Choice; 11] = [
     Choice { id: "cross_shape", name: "Crosshair", values: &["Cross", "Dot", "Cross + dot", "Circle", "T shape"] },
     Choice { id: "cross_colour", name: "Crosshair colour", values: &COLOURS },
     Choice { id: "cross_size", name: "Crosshair size", values: &["Small", "Medium", "Large"] },
@@ -32,6 +36,10 @@ pub const CHOICES: [Choice; 7] = [
     Choice { id: "text_style", name: "Text style", values: &["Plain", "Shadow", "Bold", "Italic"] },
     Choice { id: "mirror_spot", name: "Mirror place", values: &["Bottom right", "Bottom left", "Middle right"] },
     Choice { id: "mirror_size", name: "Mirror size", values: &["Small", "Large"] },
+    Choice { id: "pad_speed", name: "Stick speed", values: &["Medium", "Fast", "Very fast", "Slow"] },
+    Choice { id: "pad_dead", name: "Dead zone", values: &["15%", "20%", "25%", "30%", "5%", "10%"] },
+    Choice { id: "pad_invert", name: "Invert stick Y", values: &["Off", "On"] },
+    Choice { id: "pad_gyro", name: "Gyro aim (26.3+)", values: &["Off", "While using", "Always"] },
 ];
 
 pub type Choices = [u8; CHOICES.len()];

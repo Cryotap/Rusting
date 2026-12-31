@@ -526,6 +526,10 @@ impl Menu {
         }
 
         let choices: &[usize] = match self.section {
+            Section::Own(Tab::Tweaks) if cfg.on[modules::CONTROLLER] => &[
+                gear::CROSS_SHAPE, gear::CROSS_COLOUR, gear::CROSS_SIZE,
+                gear::PAD_SPEED, gear::PAD_DEAD, gear::PAD_INVERT, gear::PAD_GYRO,
+            ],
             Section::Own(Tab::Tweaks) => &[gear::CROSS_SHAPE, gear::CROSS_COLOUR, gear::CROSS_SIZE],
             Section::Own(Tab::Hud) => {
                 &[gear::TEXT_COLOUR, gear::TEXT_STYLE, gear::MIRROR_SPOT, gear::MIRROR_SIZE]

@@ -124,6 +124,8 @@ public final class Client {
     private int ghostCount;
     private final Twitch twitch = new Twitch();
     private String channel = "";
+    private boolean controller;
+    private final int[] padPicks = new int[4];
     private static final int MOST_ORES = 48;
     private final ByteBuffer ores = ByteBuffer.allocate(MOST_ORES * 28).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private int oreCount;
@@ -229,6 +231,29 @@ public final class Client {
         bridge.send(Bridge.JOINED);
         schemBuild = false;
         clearGhosts();
+    }
+
+    public boolean controller() {
+        return controller;
+    }
+
+    /** How fast a stick turns the view at full push, in degrees a second. */
+    public float padSpeed() {
+        return new float[] {180, 270, 360, 110}[padPicks[0] & 3];
+    }
+
+    public float padDeadZone() {
+        float[] zones = {0.15f, 0.2f, 0.25f, 0.3f, 0.05f, 0.1f};
+        return zones[Math.min(padPicks[1], zones.length - 1)];
+    }
+
+    public boolean padInvert() {
+        return padPicks[2] != 0;
+    }
+
+    /** 0 off, 1 while using an item, 2 always. */
+    public int padGyro() {
+        return padPicks[3];
     }
 
     public boolean tireless() {
@@ -709,6 +734,7 @@ public final class Client {
             layered = skin = zoomOn = noHurt = borderless = autoSprint = ownCrosshair = search = minimap = damage = fastPlace = bridgeAssist = longReach = tireless = xray = aimAssist = schemView = schemBuild = false;
             guards = 0;
             Mask.active = false;
+            controller = false;
             channel = "";
             twitch.follow("");
             return;
@@ -743,6 +769,13 @@ public final class Client {
             channel = new String(name, java.nio.charset.StandardCharsets.US_ASCII);
         }
         Mask.active = hide;
+        controller = false;
+        if (reply.remaining() >= 5) {
+            controller = reply.get() != 0;
+            for (int i = 0; i < padPicks.length; i++) {
+                padPicks[i] = reply.get() & 0xff;
+            }
+        }
         this.channel = channel;
         twitch.follow(channel);
     }

@@ -252,6 +252,17 @@ blocks you are carrying in your hotbar, within normal reach. It works on servers
 too, but almost all of them ban it, so it is switched off again every time you
 join. Blocks are matched by type; which way stairs or logs face is not copied.
 
+## Controller
+
+Turn on **Controller support** under Tweaks. Left stick moves, right stick looks,
+triggers attack and use, bumpers change hotbar slot, A jumps, B sneaks, Y opens
+the inventory, X swaps hands, clicking the left stick sprints and the right one
+zooms. Hold **Back**, point the right stick and let go for a wheel with the
+Rusting menu, view, chat and a calibrate option. In menus the left stick is the
+pointer, A and X are left and right click, and B closes. Speed, dead zone, invert
+and gyro aim appear under Tweaks once it is on. Gyro needs 26.3 or newer and a
+controller with a gyro. Controller support does not work on Android.
+
 ## Streaming
 
 * **Twitch chat:** type `.twitch channelname` in game to show that channel's chat

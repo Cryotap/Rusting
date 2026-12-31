@@ -3,6 +3,7 @@
 //! Using direct byte buffers means we need exactly two JNI functions, so there
 //! is no binding crate here.
 
+use crate::gear;
 use crate::host;
 use crate::behave::{self, Behave, Now};
 use crate::hud::{Frame, Hud};
@@ -408,6 +409,14 @@ impl Client {
                 out.raw(&[&self.worn().to_le_bytes()]);
                 let channel = if self.cfg.live[m::TWITCH] { self.cfg.twitch.as_str() } else { "" };
                 out.raw(&[&[u8::from(self.hiding()), channel.len() as u8], channel.as_bytes()]);
+                let picks = &self.cfg.picks;
+                out.raw(&[&[
+                    u8::from(self.cfg.live[m::CONTROLLER]),
+                    picks[gear::PAD_SPEED],
+                    picks[gear::PAD_DEAD],
+                    picks[gear::PAD_INVERT],
+                    picks[gear::PAD_GYRO],
+                ]]);
             }
             HOST => {
                 if r.u8()? != 0 {
