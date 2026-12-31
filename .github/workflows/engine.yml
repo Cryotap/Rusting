@@ -31,7 +31,7 @@ jobs:
         working-directory: src
         run: |
           # MSVC reads this; without it pcre2's header expects a DLL
-          [ "$RUNNER_OS" = Windows ] && export CL=/DPCRE2_STATIC
+          [ "$RUNNER_OS" = Windows ] && export CL=-DPCRE2_STATIC
           cmake -S . -B build $FLAGS -DBUILD_ARCH=${{ matrix.arch }}
           cmake --build build --config Release --target bergamot -j 4 && exit 0
           [ "$RUNNER_OS" = Windows ] || exit 1
