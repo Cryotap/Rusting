@@ -264,6 +264,10 @@ fn self_update(app: &App) -> Result<String, String> {
     let exe = found
         .apply()
         .map_err(|e| format!("Could not update, so this version is still in use: {e}"))?;
+    if cfg!(target_os = "android") {
+        println!("INSTALL {}", exe.display());
+        return Ok("Update ready. Allow the install, then open Rusting again.".into());
+    }
     app.status().message = "Updated. Restarting".into();
     app.closing.store(true, Ordering::SeqCst);
     // the page asks once a second; let it see this and close first

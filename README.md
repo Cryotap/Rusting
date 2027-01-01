@@ -107,8 +107,12 @@ installed until both are off.
 Rust launcher and screen as on a computer, for 64-bit ARM phones on Android 8
 or newer. It signs in with Microsoft and shows mods, cosmetics, themes and
 settings. It does not start the game yet; until it does, play through Zalith as
-below. The app is signed with a throwaway key for now, so a newer build only
-installs after removing the old one.
+below.
+
+It updates itself when opened: Android asks you to allow it, then you open
+Rusting again. This needs the repository secret `ANDROID_SIGNING_KEY` (a
+password, a space, then a base64 PKCS12 keystore whose key is called
+`rusting`). Forks without it get a throwaway key and no updates.
 
 ## Android (Zalith Launcher 2)
 

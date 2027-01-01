@@ -72,6 +72,8 @@ class MainActivity : Activity() {
                     "SHOW" -> runOnUiThread { page.loadUrl(url) }
                     "SIGNIN" -> runOnUiThread { showSignIn(url) }
                     "BROWSE" -> runOnUiThread { browse(Uri.parse(url)) }
+                    // the launcher has already checked this file against the release
+                    "INSTALL" -> runCatching { Installer.install(this, File(url)) }
                 }
             }
             // the close button ends the launcher, so the app goes with it

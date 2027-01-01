@@ -15,7 +15,9 @@ const BUILD: Option<&str> = option_env!("RUSTING_BUILD");
 const DONE: &str = "RUSTING_UPDATED";
 
 /// What this system's launcher is called in a release.
-const ASSET: &str = if cfg!(windows) {
+const ASSET: &str = if cfg!(target_os = "android") {
+    "Rusting-android.apk"
+} else if cfg!(windows) {
     "rusting-windows-x86_64.exe"
 } else if cfg!(target_os = "macos") {
     "rusting-macos-aarch64"
@@ -119,6 +121,12 @@ fn swap(fresh: &Path, exe: &Path) -> std::io::Result<()> {
 impl Update {
     /// Installs the new launcher and returns it.
     pub fn apply(&self) -> Result<PathBuf, String> {
+        // Android installs an app itself: hand it the checked package
+        if cfg!(target_os = "android") {
+            let package = std::env::temp_dir().join("update.apk");
+            net::download(&format!("{}{ASSET}", self.feed), &package, &self.digest)?;
+            return Ok(package);
+        }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         // beside the launcher, so the swap is a rename on one drive
         let fresh = exe.with_extension("new");

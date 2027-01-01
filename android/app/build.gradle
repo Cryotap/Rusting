@@ -15,6 +15,22 @@ android {
         versionName "0.1.0"
         ndk { abiFilters "arm64-v8a" }
     }
+    // release builds are signed with the project's own key, which Android needs
+    // to accept an update; without it they get a throwaway one
+    def keystore = System.getenv("RUSTING_KEYSTORE")
+    signingConfigs {
+        if (keystore) {
+            rusting {
+                storeFile file(keystore)
+                storePassword System.getenv("RUSTING_KEY_PASSWORD")
+                keyAlias "rusting"
+                keyPassword System.getenv("RUSTING_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig keystore ? signingConfigs.rusting : signingConfigs.debug }
+    }
     // the launcher is a program we start, so it has to be unpacked on install
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
