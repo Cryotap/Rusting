@@ -1,6 +1,8 @@
 mod auth;
 mod game;
 mod graphics;
+#[cfg(unix)]
+mod java;
 mod medic;
 mod mods;
 mod mrpack;
@@ -9,6 +11,8 @@ mod online;
 #[cfg(any(target_os = "android", test))]
 mod phone;
 mod profile;
+#[cfg(target_os = "android")]
+mod runtime;
 mod settings;
 mod ui;
 mod update;
@@ -194,7 +198,15 @@ fn run(args: &[&str]) -> Result<(), String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run(&args) {
+    // how the phone app starts Java: a copy of ourselves becomes it
+    #[cfg(unix)]
+    let outcome = match std::env::var_os(java::HOME) {
+        Some(home) => java::run(Path::new(&home), &args).map(|code| std::process::exit(code)),
+        None => run(&args),
+    };
+    #[cfg(not(unix))]
+    let outcome = run(&args);
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");

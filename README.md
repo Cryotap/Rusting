@@ -106,8 +106,9 @@ installed until both are off.
 `Rusting-android.apk` on the release page is our own phone launcher: the same
 Rust launcher and screen as on a computer, for 64-bit ARM phones on Android 8
 or newer. It signs in with Microsoft and shows mods, cosmetics, themes and
-settings. It does not start the game yet; until it does, play through Zalith as
-below.
+settings. Pressing Play downloads Java (about 60 MB, once) and checks that it
+starts. The game itself does not start yet; until it does, play through Zalith
+as below. The `runtime` branch builds that Java from OpenJDK's source.
 
 It updates itself when opened: Android asks you to allow it, then you open
 Rusting again. This needs the repository secret `ANDROID_SIGNING_KEY` (a

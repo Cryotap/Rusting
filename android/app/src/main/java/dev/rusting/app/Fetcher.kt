@@ -11,6 +11,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.Executors
+import java.util.zip.ZipFile
 
 /**
  * Fetches pages for the launcher using Android's own HTTPS. It listens on this
@@ -74,7 +75,29 @@ class Fetcher {
         out.flush()
     }
 
+    private fun unzip(archive: File, into: File) {
+        val root = into.canonicalFile
+        ZipFile(archive).use { zip ->
+            for (entry in zip.entries()) {
+                val to = File(root, entry.name).canonicalFile
+                // an entry must not reach outside the folder it is unpacked into
+                require(to == root || to.path.startsWith(root.path + File.separator)) { "bad archive" }
+                if (entry.isDirectory) {
+                    to.mkdirs()
+                } else {
+                    to.parentFile?.mkdirs()
+                    zip.getInputStream(entry).use { from -> to.outputStream().use { from.copyTo(it) } }
+                }
+            }
+        }
+    }
+
     private fun fetch(mode: String, url: String, file: String, headers: List<String>, body: ByteArray): ByteArray {
+        // not a fetch: Android has no unzip the launcher could run
+        if (mode == "unzip") {
+            unzip(File(url), File(file))
+            return ByteArray(0)
+        }
         require(url.startsWith("https://")) { "only HTTPS" }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
