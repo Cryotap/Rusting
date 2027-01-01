@@ -59,6 +59,13 @@ jobs:
         run: |
           cd MobileGlues-cpp
           git submodule update --init --depth 1 3rdparty/glslang 3rdparty/SPIRV-Cross 3rdparty/xxhash include/ska
+      # Android already has the phone's own OpenGL ES in every app, so a search of
+      # everything loaded would answer with that and skip the translator
+      - name: look names up in the translator itself
+        run: |
+          file=MobileGlues-cpp/glx/lookup.cpp
+          sed -i 's/dlsym(RTLD_DEFAULT, real_func_name.c_str())/dlsym(dlopen("libmobileglues.so", RTLD_NOW | RTLD_NOLOAD), real_func_name.c_str())/' "$file"
+          grep RTLD_NOLOAD "$file"
       - name: build
         run: |
           ndk=$ANDROID_NDK_LATEST_HOME
@@ -74,7 +81,7 @@ jobs:
           "$tools/llvm-readelf" -d libs/libmobileglues.so | grep NEEDED
           echo "gl exports: $("$tools/llvm-nm" -D --defined-only libs/libmobileglues.so | grep -c ' T gl')"
           cp LICENSE libs/LICENSE-mobileglues.txt
-          echo "Source: https://github.com/MobileGL-Dev/MobileGlues at $(git rev-parse HEAD)" > libs/SOURCE-mobileglues.txt
+          echo "Source: https://github.com/MobileGL-Dev/MobileGlues at $(git rev-parse HEAD), changed by Rusting: glx/lookup.cpp looks names up in this library only" > libs/SOURCE-mobileglues.txt
           (cd libs && zip -qr -9 ../out/mobileglues-android-arm64.zip .)
       - uses: actions/upload-artifact@v4
         with:
