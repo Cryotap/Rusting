@@ -135,14 +135,6 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
         s.uuid = who.uuid.clone();
         s.link.clear();
     }
-    #[cfg(target_os = "android")]
-    {
-        let home = crate::runtime::ensure(&mut |m| app.status().message = m)?;
-        app.status().message = "Starting Java".into();
-        let java = crate::runtime::check(&home)?;
-        return Err(format!("Java works: {java}. Starting Minecraft on phones comes next."));
-    }
-    #[cfg_attr(target_os = "android", allow(unreachable_code))]
     let root = profile::home()?.join(".rusting");
     let dir = root.join(mc);
     let mut say = |m: String| app.status().message = m;
@@ -160,6 +152,15 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
     }
     let skipped = mods::sync(&dir, mc)?;
     let ready = game::install(mc, &root, &mut say)?;
+    #[cfg(target_os = "android")]
+    {
+        say("Starting Java".into());
+        // the folder above bin/java
+        let home = ready.java.parent().and_then(|p| p.parent()).ok_or("no Java")?;
+        crate::runtime::check(home)?;
+        return Err("Minecraft is downloaded and Java works. Drawing the game on a phone comes next.".into());
+    }
+    #[cfg_attr(target_os = "android", allow(unreachable_code))]
     say("Starting Minecraft".into());
     let mut child = game::start(&ready, mc, &dir, &who)?;
     {

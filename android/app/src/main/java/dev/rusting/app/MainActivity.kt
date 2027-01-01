@@ -11,6 +11,7 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.WindowManager
 import android.widget.FrameLayout
 import java.io.File
 
@@ -36,6 +37,8 @@ class MainActivity : Activity() {
         }
         root.addView(page)
         setContentView(root)
+        // a long download should not be cut off by the screen switching off
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         fetcher.start()
         startLauncher()
     }

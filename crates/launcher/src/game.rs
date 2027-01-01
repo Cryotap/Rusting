@@ -115,7 +115,7 @@ pub struct Install {
     classpath: Vec<PathBuf>,
     assets: PathBuf,
     libraries: PathBuf,
-    java: PathBuf,
+    pub(crate) java: PathBuf,
 }
 
 fn version_json(mc: &str, store: &Path) -> Result<Json, String> {
@@ -320,6 +320,13 @@ pub fn install(mc: &str, root: &Path, progress: &mut dyn FnMut(String)) -> Resul
         _ => 0,
     };
     let own = chosen.java.get(&major).map(PathBuf::from).filter(|p| crate::settings::java_release(p) == Some(major));
+    // a phone runs our own build of Java; Mojang has none for it
+    #[cfg(target_os = "android")]
+    let java = {
+        let _ = (component, own);
+        crate::runtime::ensure(progress)?.join("bin").join("java")
+    };
+    #[cfg(not(target_os = "android"))]
     let java = match own {
         Some(java) => java,
         None => java_runtime(component, &store, progress)?,

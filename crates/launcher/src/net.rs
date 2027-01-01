@@ -215,7 +215,6 @@ pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, u
         .collect();
     for (round, batch) in missing.chunks(64).enumerate() {
         progress(round * 64, missing.len());
-        let mut config = String::new();
         for item in batch {
             if !allowed(&item.url) || item.url.contains(['"', '\\', '\n']) {
                 return Err(format!("refusing to fetch {}", item.url));
@@ -223,28 +222,8 @@ pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, u
             if let Some(dir) = item.dest.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
-            // curl reads backslashes as escapes inside quotes
-            let part = part_of(&item.dest).to_string_lossy().replace('\\', "/");
-            config.push_str(&format!("url = \"{}\"\noutput = \"{part}\"\n", item.url));
         }
-        let mut child = quiet("curl")
-            .args(["--fail", "--silent", "--show-error", "--location", "--globoff", "--parallel"])
-            .args(["--parallel-max", &DOWNLOADS.load(Ordering::Relaxed).to_string()])
-            .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--retry", "2"])
-            // a stalled transfer must not hang the launcher for ever
-            .args(["--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"])
-            .args(["--user-agent", AGENT, "--config", "-"])
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("could not run curl: {e}"))?;
-        let mut input = child.stdin.take().ok_or("no pipe to curl")?;
-        input.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
-        drop(input);
-        let out = child.wait_with_output().map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-        }
+        fetch_batch(batch)?;
         for item in batch {
             let part = part_of(&item.dest);
             if !verified(&part, &item.sha1) {
@@ -255,6 +234,63 @@ pub fn fetch_all(items: &[Item], rehash: bool, mut progress: impl FnMut(usize, u
         }
     }
     Ok(())
+}
+
+/// Fetches each of these to its `.part` file.
+#[cfg(not(target_os = "android"))]
+fn fetch_batch(batch: &[&Item]) -> Result<(), String> {
+    let mut config = String::new();
+    for item in batch {
+        // curl reads backslashes as escapes inside quotes
+        let part = part_of(&item.dest).to_string_lossy().replace('\\', "/");
+        config.push_str(&format!("url = \"{}\"\noutput = \"{part}\"\n", item.url));
+    }
+    let mut child = quiet("curl")
+        .args(["--fail", "--silent", "--show-error", "--location", "--globoff", "--parallel"])
+        .args(["--parallel-max", &DOWNLOADS.load(Ordering::Relaxed).to_string()])
+        .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--retry", "2"])
+        // a stalled transfer must not hang the launcher for ever
+        .args(["--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"])
+        .args(["--user-agent", AGENT, "--config", "-"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run curl: {e}"))?;
+    let mut input = child.stdin.take().ok_or("no pipe to curl")?;
+    input.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
+    drop(input);
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(())
+}
+
+/// The app does the fetching, a few at a time.
+#[cfg(target_os = "android")]
+fn fetch_batch(batch: &[&Item]) -> Result<(), String> {
+    let next = AtomicUsize::new(0);
+    // the app answers two dozen at once, and the launcher's page needs a share
+    let workers = DOWNLOADS.load(Ordering::Relaxed).min(16).min(batch.len());
+    let one = |item: &Item| {
+        let part = part_of(&item.dest);
+        let get = || crate::phone::fetch("file", &item.url, &part.to_string_lossy(), &[], None);
+        // a dropped transfer is tried again, as curl does elsewhere
+        get().or_else(|_| get()).or_else(|_| get()).map(drop)
+    };
+    std::thread::scope(|scope| {
+        let running: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    while let Some(item) = batch.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        one(item)?;
+                    }
+                    Ok::<(), String>(())
+                })
+            })
+            .collect();
+        running.into_iter().try_for_each(|t| t.join().unwrap_or_else(|_| Err("a download stopped".into())))
+    })
 }
 
 fn part_of(dest: &Path) -> PathBuf {

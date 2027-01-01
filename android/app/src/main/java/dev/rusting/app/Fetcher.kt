@@ -109,6 +109,8 @@ class Fetcher {
             val colon = h.indexOf(':')
             if (colon > 0) c.setRequestProperty(h.substring(0, colon), h.substring(colon + 1).trim())
         }
+        // a finished request leaves its connection open for the next file
+        var finished = false
         try {
             if (body.isNotEmpty()) {
                 c.doOutput = true
@@ -124,12 +126,13 @@ class Fetcher {
             c.inputStream.use { stream ->
                 if (mode == "file") {
                     File(file).outputStream().use { stream.copyTo(it) }
+                    finished = true
                     return ByteArray(0)
                 }
-                return stream.readBytes()
+                return stream.readBytes().also { finished = true }
             }
         } finally {
-            c.disconnect()
+            if (!finished) c.disconnect()
         }
     }
 }
