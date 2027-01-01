@@ -39,7 +39,7 @@ jobs:
           ref: 526ec5c47b9ebccc4754c85ac0c0cdf7c85a5e9b
           path: freetype
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y autoconf automake libtool texinfo
+      - run: sudo apt-get update && sudo apt-get install -y autoconf automake libtool libltdl-dev texinfo
       - run: bash build.sh ${{ matrix.lwjgl }}
       - uses: actions/upload-artifact@v4
         with:
