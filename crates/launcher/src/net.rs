@@ -76,7 +76,7 @@ pub fn get(url: &str, query: &[(&str, &str)]) -> Result<String, String> {
             let join = if i == 0 && !url.contains('?') { '?' } else { '&' };
             full.push_str(&format!("{join}{}={}", escape(k), escape(v)));
         }
-        let data = crate::phone::fetch("get", &full, "", &[], None)?;
+        let data = patiently(|| crate::phone::fetch("get", &full, "", &[], None))?;
         return String::from_utf8(data).map_err(|_| "response was not UTF-8".into());
     }
     let mut c = curl(url)?;
@@ -104,7 +104,7 @@ fn fetch_file(url: &str, part: &Path) -> Result<(), String> {
     if !allowed(url) {
         return Err(format!("refusing to fetch {url}"));
     }
-    crate::phone::fetch("file", url, &part.to_string_lossy(), &[], None).map(drop)
+    patiently(|| crate::phone::fetch("file", url, &part.to_string_lossy(), &[], None)).map(drop)
 }
 
 /// A value made safe to put in an address.
@@ -266,6 +266,29 @@ fn fetch_batch(batch: &[&Item]) -> Result<(), String> {
     Ok(())
 }
 
+/// A phone loses its network for moments at a time, when it changes from
+/// Wi-Fi to mobile data for one, so a failed fetch waits and tries again.
+#[cfg(any(target_os = "android", test))]
+fn retrying<T>(
+    mut attempt: impl FnMut() -> Result<T, String>,
+    mut wait: impl FnMut(u64),
+) -> Result<T, String> {
+    let mut outcome = attempt();
+    for seconds in [1, 2, 4, 8, 15, 30] {
+        if outcome.is_ok() {
+            break;
+        }
+        wait(seconds);
+        outcome = attempt();
+    }
+    outcome.map_err(|why| format!("The download stopped. Check your connection and press Play to carry on. ({why})"))
+}
+
+#[cfg(target_os = "android")]
+fn patiently<T>(attempt: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    retrying(attempt, |s| std::thread::sleep(std::time::Duration::from_secs(s)))
+}
+
 /// The app does the fetching, a few at a time.
 #[cfg(target_os = "android")]
 fn fetch_batch(batch: &[&Item]) -> Result<(), String> {
@@ -274,9 +297,7 @@ fn fetch_batch(batch: &[&Item]) -> Result<(), String> {
     let workers = DOWNLOADS.load(Ordering::Relaxed).min(16).min(batch.len());
     let one = |item: &Item| {
         let part = part_of(&item.dest);
-        let get = || crate::phone::fetch("file", &item.url, &part.to_string_lossy(), &[], None);
-        // a dropped transfer is tried again, as curl does elsewhere
-        get().or_else(|_| get()).or_else(|_| get()).map(drop)
+        patiently(|| crate::phone::fetch("file", &item.url, &part.to_string_lossy(), &[], None)).map(drop)
     };
     std::thread::scope(|scope| {
         let running: Vec<_> = (0..workers)
@@ -301,6 +322,20 @@ fn part_of(dest: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failed_fetch_is_tried_again() {
+        let (mut tries, mut waited) = (0, Vec::new());
+        let got = super::retrying(
+            || {
+                tries += 1;
+                if tries < 3 { Err("no address".to_string()) } else { Ok(tries) }
+            },
+            |s| waited.push(s),
+        );
+        assert_eq!((got, waited), (Ok(3), vec![1, 2]));
+        assert!(super::retrying(|| Err::<(), _>("gone".to_string()), |_| {}).unwrap_err().contains("gone"));
+    }
+
     use super::{allowed, parallel};
 
     #[test]
