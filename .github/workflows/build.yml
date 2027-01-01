@@ -124,9 +124,10 @@ jobs:
             curl -fsSL --retry 5 -o "$natives/$name" "https://github.com/Cryotap/Rusting/releases/download/lwjgl-1/$name"
           done < android/natives.sha256
           (cd "$natives" && sha256sum -c "$GITHUB_WORKSPACE/android/natives.sha256")
+          mkdir -p android/app/src/main/assets/licences
           for zip in "$natives"/*.zip; do
             unzip -q -o "$zip" '*.so' -d android/app/src/main/jniLibs/arm64-v8a
-            unzip -q -o "$zip" 'LICENSE*' 'SOURCE*' -d android/app/src/main/assets/licences 2>/dev/null || true
+            unzip -q -o "$zip" -x '*.so' -d android/app/src/main/assets/licences
           done
           # the Java half of the same libraries, and the test that uses them
           mkdir -p android/app/src/main/assets/game screen
