@@ -2,6 +2,7 @@
 //! world, and drawing what is still to be built. Files come from strangers, so
 //! every size in them is checked before it is believed.
 
+use crate::ghost;
 use crate::hud::Frame;
 use crate::wire::Writer;
 use std::collections::HashMap;
@@ -144,32 +145,25 @@ impl Work {
         }
     }
 
-    /// A tinted square where each block belongs, red where the wrong one is.
+    /// A see-through block where each one belongs, red where the wrong one is.
     /// The lowest unfinished layer stands out, so it is clear what comes next.
     pub fn draw(&self, out: &mut Writer, f: &Frame) {
         let Some((_, s)) = &self.loaded else { return };
-        let Some(lowest) = f.ghosts.iter().map(|g| g.at[1]).min() else { return };
+        ghost::draw(out, f, |kind| s.palette.get(usize::from(kind)).map(|n| (n.as_str(), tint(n))));
         let focal = f64::from(f.height) / 2.0 / (f64::from(f.view.fov.max(30.0)).to_radians() / 2.0).tan();
-        let mut aimed: Option<(f64, i32, i32, u16, bool)> = None;
-        // far ones first, so the near ones are drawn over them
-        for g in f.ghosts.iter().rev() {
+        let mut aimed: Option<(f64, u16, bool)> = None;
+        for g in &f.ghosts {
             let middle = std::array::from_fn(|i| f64::from(g.at[i]) + 0.5);
             let Some((x, y, depth)) = f.view.project(middle, f.width, f.height) else { continue };
-            if x < 0 || x > f.width || y < 0 || y > f.height {
-                continue;
-            }
-            let Some(name) = s.palette.get(usize::from(g.kind)) else { continue };
-            let side = ((focal * 0.45 / depth) as i32).clamp(2, 24);
-            let strength: u32 = if g.at[1] == lowest { 0xa0 } else { 0x38 };
-            let colour = if g.wrong { 0x00ff_3030 } else { tint(name) };
-            out.rect(x - side / 2, y - side / 2, side, side, strength << 24 | colour);
-            let off = f64::from((x - f.width / 2).pow(2) + (y - f.height / 2).pow(2));
-            if off < f64::from(side * side).max(64.0) && aimed.is_none_or(|a| depth < a.0) {
-                aimed = Some((depth, x, y, g.kind, g.wrong));
+            let reach = (focal * 0.5 / depth).max(8.0);
+            let off = f64::from(x - f.width / 2).hypot(f64::from(y - f.height / 2));
+            if off < reach && aimed.is_none_or(|a| depth < a.0) {
+                aimed = Some((depth, g.kind, g.wrong));
             }
         }
-        if let Some((_, _, _, kind, wrong)) = aimed {
-            let name = s.palette[usize::from(kind)].trim_start_matches("minecraft:").replace('_', " ");
+        if let Some((_, kind, wrong)) = aimed {
+            let Some(name) = s.palette.get(usize::from(kind)) else { return };
+            let name = name.trim_start_matches("minecraft:").replace('_', " ");
             let label = if wrong { format!("Should be {name}") } else { name };
             out.text(f.width / 2, f.height / 2 + 12, 0xffff_ffff, true, &label);
         }

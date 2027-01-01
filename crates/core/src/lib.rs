@@ -14,6 +14,7 @@ pub mod jni;
 pub mod json;
 pub mod chat;
 mod gear;
+mod ghost;
 mod menu;
 mod minimap;
 pub mod model;

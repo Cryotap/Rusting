@@ -246,8 +246,8 @@ licence.
 
 Put `.litematic` or `.schem` files in the `schematics` folder of your game folder,
 then open the Rusting menu and press the grid button next to Friends. Pick a
-file, nudge it into place and turn on **View** to see what goes where: a tinted
-square for each missing block, red where the wrong one is. **Build** places
+file, nudge it into place and turn on **View** to see what goes where: a see-through
+shape of each missing block, red where the wrong one is. **Build** places
 blocks for you. In your own world it reaches 50 blocks; other people's servers
 only accept a hand's reach, so there it stays short. Survival needs the blocks
 in your hotbar. Creative does not: on someone else's server it puts the block in
