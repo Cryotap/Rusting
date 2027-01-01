@@ -11,7 +11,7 @@ const MOST_FILE: u64 = 8 << 20;
 const MOST_UNPACKED: usize = 48 << 20;
 const MOST_VOLUME: i64 = 4_000_000;
 /// How far from the player blocks are looked at, and how many at once.
-const AROUND: i32 = 8;
+const AROUND: i32 = 51;
 const MOST_NEAR: usize = 1024;
 
 /// A non-air block, counted from the schematic's lowest corner.
@@ -103,8 +103,9 @@ impl Work {
     }
 
     /// The reply Java asks for: the block names, then the blocks near `centre`,
-    /// closest first.
-    pub fn near(&self, centre: [i32; 3], out: &mut Writer) {
+    /// closest first. `skip` passes over that many of the closest, so blocks
+    /// further out are still reached once the near ones are built.
+    pub fn near(&self, centre: [i32; 3], skip: usize, out: &mut Writer) {
         let (palette, cells) = match (&self.loaded, self.origin) {
             (Some((_, s)), Some(origin)) => {
                 let mut near: Vec<(i64, [i32; 3], u16)> = s
@@ -118,8 +119,17 @@ impl Work {
                             .then(|| (d.iter().map(|d| d * d).sum(), at, c.kind))
                     })
                     .collect();
+                // only the wanted page is put in order, however big the build is
+                let skip = skip.min(near.len());
+                if skip > 0 && skip < near.len() {
+                    near.select_nth_unstable_by_key(skip, |n| n.0);
+                }
+                near.drain(..skip);
+                if near.len() > MOST_NEAR {
+                    near.select_nth_unstable_by_key(MOST_NEAR, |n| n.0);
+                    near.truncate(MOST_NEAR);
+                }
                 near.sort_unstable_by_key(|n| n.0);
-                near.truncate(MOST_NEAR);
                 (&s.palette[..], near)
             }
             _ => (&[][..], Vec::new()),

@@ -197,8 +197,8 @@ public final class Client {
     }
 
     /** The placed schematic around a position, closest blocks first. */
-    public Plan schematic(int x, int y, int z) {
-        bridge.in.putInt(x).putInt(y).putInt(z);
+    public Plan schematic(int x, int y, int z, int skip) {
+        bridge.in.putInt(x).putInt(y).putInt(z).putInt(skip);
         ByteBuffer reply = bridge.send(Bridge.SCHEMATIC);
         if (reply.remaining() < 4) {
             return new Plan(new String[0], new Cell[0]);

@@ -248,7 +248,10 @@ impl Client {
                 self.hud.draw(&self.cfg.live, &self.cfg.picks, &f, &extra, out);
             }
             TICK => self.on_tick(r, out)?,
-            SCHEMATIC => self.menu.schem.near([r.i32()?, r.i32()?, r.i32()?], out),
+            SCHEMATIC => {
+                let centre = [r.i32()?, r.i32()?, r.i32()?];
+                self.menu.schem.near(centre, r.i32()?.max(0) as usize, out);
+            }
             JOINED => {
                 self.cfg.joined();
                 self.menu.schem.leave();

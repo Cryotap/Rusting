@@ -248,9 +248,12 @@ Put `.litematic` or `.schem` files in the `schematics` folder of your game folde
 then open the Rusting menu and press the grid button next to Friends. Pick a
 file, nudge it into place and turn on **View** to see what goes where: a tinted
 square for each missing block, red where the wrong one is. **Build** places
-blocks you are carrying in your hotbar, within normal reach. It works on servers
-too, but almost all of them ban it, so it is switched off again every time you
-join. Blocks are matched by type; which way stairs or logs face is not copied.
+blocks for you. In your own world it reaches 50 blocks; other people's servers
+only accept a hand's reach, so there it stays short. Survival needs the blocks
+in your hotbar. Creative does not: on someone else's server it puts the block in
+an empty hotbar place, or over the last one if they are all full. Almost all
+servers ban building tools, so it is switched off again every time you join.
+Blocks are matched by type; which way stairs or logs face is not copied.
 
 ## Controller
 
