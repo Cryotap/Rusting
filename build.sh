@@ -67,7 +67,7 @@ cp obj/freetype/libfreetype.so "$out/"
 
 for library in "$out"/*.so; do
     "$tools/llvm-strip" --strip-unneeded "$library"
-    "$tools/llvm-readelf" -h "$library" | grep -q AArch64
+    "$tools/llvm-readelf" -h "$library" | grep AArch64 >/dev/null
     echo "$(basename "$library"): $("$tools/llvm-nm" -D --defined-only "$library" | grep -c ' T ') exports, needs" \
         "$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' ')"
 done
