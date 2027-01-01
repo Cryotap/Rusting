@@ -1,0 +1,61 @@
+# Builds the Java that the phone app runs the game with, from OpenJDK's own
+# source, using FoldCraftLauncher's Android build scripts at a fixed commit.
+name: runtime
+on:
+  push:
+    branches: [runtime]
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { java: 21, scripts: fa922eda134d1c51660cfa1780af80337714beaa }
+          - { java: 25, scripts: e1f447b392150d1e2adeefb86e642c677246cbec }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: FCL-Team/android-openjdk-build
+          ref: ${{ matrix.scripts }}
+          persist-credentials: false
+      - run: bash ci_build_arch_aarch64.sh
+      - name: repack as a zip the app can open
+        run: |
+          mkdir jre out
+          tar -C jre -xf jre${{ matrix.java }}*.tar.xz
+          readelf -d jre/lib/server/libjvm.so | grep -E 'HASH' || { echo "libjvm.so has no symbol hash"; exit 1; }
+          (cd jre && zip -qr -9 ../out/java${{ matrix.java }}-android-arm64.zip .)
+          git -C openjdk rev-parse HEAD > out/java${{ matrix.java }}-source.txt
+          cat jre/release out/*.txt
+          ls -l out jre/lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: java${{ matrix.java }}
+          path: out/*
+
+  publish:
+    needs: java
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd out
+          ls *.zip
+          sha256sum *.zip | tee SHA256SUMS
+          gh release view runtime-1 --repo "$REPO" >/dev/null 2>&1 || gh release create runtime-1 --repo "$REPO" --prerelease --title "Java for the phone app" \
+            --notes "OpenJDK built for 64-bit ARM Android. OpenJDK is GPL v2 with the Classpath Exception; the source commit of each build is in the *-source.txt files (github.com/openjdk), and the build scripts are github.com/FCL-Team/android-openjdk-build."
+          gh release upload runtime-1 --repo "$REPO" --clobber *
