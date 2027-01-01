@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: libffi/libffi
-          ref: 3d0ce1e6fcf19f853894862abcbac0ae78a7be60
+          ref: e2eda0cf72a0598b44278cc91860ea402273fa29
           path: libffi
           persist-credentials: false
       - uses: actions/checkout@v4
