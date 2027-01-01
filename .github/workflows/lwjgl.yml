@@ -1,0 +1,67 @@
+# Builds the native half of LWJGL (Minecraft's link to graphics and fonts) for
+# 64-bit ARM Android from upstream source at fixed commits.
+name: lwjgl
+on:
+  push:
+    branches: [lwjgl]
+
+permissions:
+  contents: read
+
+jobs:
+  natives:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { lwjgl: 3.3.3, commit: f0ec1437a6149dae00eaa27c47268e5e4efb129f }
+          - { lwjgl: 3.4.1, commit: b800ccffab14396fc529ddb6c931b7c5c5226763 }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: LWJGL/lwjgl3
+          ref: ${{ matrix.commit }}
+          path: lwjgl
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: libffi/libffi
+          ref: 3d0ce1e6fcf19f853894862abcbac0ae78a7be60
+          path: libffi
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: freetype/freetype
+          ref: 526ec5c47b9ebccc4754c85ac0c0cdf7c85a5e9b
+          path: freetype
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y autoconf automake libtool texinfo
+      - run: bash build.sh ${{ matrix.lwjgl }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lwjgl-${{ matrix.lwjgl }}
+          path: out/*
+
+  publish:
+    needs: natives
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd out
+          sha256sum *.zip | tee SHA256SUMS
+          gh release view lwjgl-1 --repo "$REPO" >/dev/null 2>&1 || gh release create lwjgl-1 --repo "$REPO" --prerelease --title "Graphics libraries for the phone app" \
+            --notes "Native libraries of LWJGL (BSD 3-Clause), libffi (MIT) and FreeType (FreeType License) built for 64-bit ARM Android. Licence texts are inside each zip. Portions of this software are copyright The FreeType Project (freetype.org)."
+          gh release upload lwjgl-1 --repo "$REPO" --clobber *
