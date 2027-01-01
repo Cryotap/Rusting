@@ -40,7 +40,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             true
         }
         val note = TextView(this).apply {
-            text = "Java is drawing this screen. Touch it, then press Back."
+            text = "A triangle should spin. Touch the screen, then press Back."
             setTextColor(0xffffffff.toInt())
             textSize = 16f
             gravity = Gravity.CENTER_HORIZONTAL
@@ -59,12 +59,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val log = FileOutputStream(File(filesDir, LOG))
         Os.dup2(log.fd, 1)
         Os.dup2(log.fd, 2)
-        val jar = File(cacheDir, "screen.jar")
-        assets.open("screen.jar").use { from -> jar.outputStream().use { from.copyTo(it) } }
+        // Java reads its jars from files, not from inside the app
+        val jars = File(cacheDir, "game").apply { mkdirs() }
+        val classpath = assets.list("game").orEmpty().joinToString(":") { name ->
+            val jar = File(jars, name)
+            assets.open("game/$name").use { from -> jar.outputStream().use { from.copyTo(it) } }
+            jar.path
+        }
+        // where the renderer keeps its settings and shader cache
+        Os.setenv("MG_DIR_PATH", File(filesDir, "renderer").apply { mkdirs() }.path, true)
         System.loadLibrary("c++_shared")
         System.loadLibrary("rusting_phone")
         Os.setenv("RUSTING_GAME_HOME", intent.getStringExtra(HOME) ?: "", true)
-        Os.setenv("RUSTING_GAME_JAR", jar.path, true)
+        Os.setenv("RUSTING_GAME_JAR", classpath, true)
         Os.setenv("RUSTING_GAME_LIBRARY", "${applicationInfo.nativeLibraryDir}/librusting_phone.so", true)
         Os.setenv("TMPDIR", cacheDir.path, true)
         show(holder.surface)

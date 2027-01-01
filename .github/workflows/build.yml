@@ -117,9 +117,26 @@ jobs:
           # Java for Android is built against the NDK's C++ library
           cp "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           cp target/aarch64-linux-android/release/librusting_phone.so android/app/src/main/jniLibs/arm64-v8a/
-          mkdir -p android/app/src/main/assets screen
-          javac --release 17 -d screen android/screen/Screen.java
-          jar --create --file android/app/src/main/assets/screen.jar -C screen .
+          # Minecraft's graphics libraries, built for phones by the lwjgl branch
+          natives="$RUNNER_TEMP/natives"
+          mkdir -p "$natives"
+          while read -r _ name; do
+            curl -fsSL --retry 5 -o "$natives/$name" "https://github.com/Cryotap/Rusting/releases/download/lwjgl-1/$name"
+          done < android/natives.sha256
+          (cd "$natives" && sha256sum -c "$GITHUB_WORKSPACE/android/natives.sha256")
+          for zip in "$natives"/*.zip; do
+            unzip -q -o "$zip" '*.so' -d android/app/src/main/jniLibs/arm64-v8a
+            unzip -q -o "$zip" 'LICENSE*' 'SOURCE*' -d android/app/src/main/assets/licences 2>/dev/null || true
+          done
+          # the Java half of the same libraries, and the test that uses them
+          mkdir -p android/app/src/main/assets/game screen
+          for part in lwjgl lwjgl-glfw lwjgl-opengl; do
+            curl -fsSL --retry 5 -o "android/app/src/main/assets/game/$part.jar" \
+              "https://repo1.maven.org/maven2/org/lwjgl/$part/3.3.3/$part-3.3.3.jar"
+          done
+          (cd android/app/src/main/assets/game && sha256sum -c "$GITHUB_WORKSPACE/android/jars.sha256")
+          javac --release 17 -cp 'android/app/src/main/assets/game/*' -d screen android/screen/Screen.java
+          jar --create --file android/app/src/main/assets/game/screen.jar -C screen .
           gradle -p android --no-daemon :app:assembleRelease
           cp android/app/build/outputs/apk/release/app-release.apk staging/Rusting-android.apk
       - name: Stage release files

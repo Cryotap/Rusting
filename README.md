@@ -107,8 +107,16 @@ installed until both are off.
 Rust launcher and screen as on a computer, for 64-bit ARM phones on Android 8
 or newer. It signs in with Microsoft and shows mods, cosmetics, themes and
 settings. Pressing Play downloads Java and the game (several hundred MB, once)
-and opens a test screen that Java draws on. The game itself does not start yet; until it does, play through Zalith
-as below. The `runtime` branch builds that Java from OpenJDK's source.
+and opens a test screen: a triangle drawn through LWJGL, the Rust window layer
+(`crates/phone`) and the MobileGlues renderer, the same road the game's drawing
+will take. The game itself does not start yet; until it does, play through Zalith
+as below. The `runtime` branch builds that Java from OpenJDK's source, and the
+`lwjgl` branch builds LWJGL, FreeType and MobileGlues.
+
+The app includes LWJGL (BSD 3-Clause), libffi (MIT), FreeType (FreeType License;
+portions of this software are copyright The FreeType Project, freetype.org) and
+MobileGlues (LGPL 2.1, with one change described in the `lwjgl` branch). Their
+licence texts are inside the app.
 
 It updates itself when opened: Android asks you to allow it, then you open
 Rusting again. This needs the repository secret `ANDROID_SIGNING_KEY` (a
