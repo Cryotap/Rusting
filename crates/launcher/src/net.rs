@@ -69,6 +69,16 @@ fn run(mut c: Command) -> Result<Vec<u8>, String> {
 }
 
 pub fn get(url: &str, query: &[(&str, &str)]) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    if allowed(url) {
+        let mut full = url.to_string();
+        for (i, (k, v)) in query.iter().enumerate() {
+            let join = if i == 0 && !url.contains('?') { '?' } else { '&' };
+            full.push_str(&format!("{join}{}={}", escape(k), escape(v)));
+        }
+        let data = crate::phone::fetch("get", &full, "", &[], None)?;
+        return String::from_utf8(data).map_err(|_| "response was not UTF-8".into());
+    }
     let mut c = curl(url)?;
     if !query.is_empty() {
         c.arg("--get");
@@ -80,14 +90,39 @@ pub fn get(url: &str, query: &[(&str, &str)]) -> Result<String, String> {
     String::from_utf8(run(c)?).map_err(|_| "response was not UTF-8".into())
 }
 
-/// Downloads next to `dest` and only moves it into place if the hash matches.
-pub fn download(url: &str, dest: &Path, sha512: &str) -> Result<(), String> {
-    let part = dest.with_extension("part");
+#[cfg(not(target_os = "android"))]
+fn fetch_file(url: &str, part: &Path) -> Result<(), String> {
     let mut c = curl(url)?;
     // a dropped or stalled transfer is tried again instead of being waited out
     c.args(["--retry", "2", "--speed-limit", "1000", "--speed-time", "30"]);
-    c.arg("--output").arg(&part).args(["--", url]);
-    run(c)?;
+    c.arg("--output").arg(part).args(["--", url]);
+    run(c).map(drop)
+}
+
+#[cfg(target_os = "android")]
+fn fetch_file(url: &str, part: &Path) -> Result<(), String> {
+    if !allowed(url) {
+        return Err(format!("refusing to fetch {url}"));
+    }
+    crate::phone::fetch("file", url, &part.to_string_lossy(), &[], None).map(drop)
+}
+
+/// A value made safe to put in an address.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg(any(target_os = "android", test))]
+fn escape(v: &str) -> String {
+    v.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => char::from(b).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Downloads next to `dest` and only moves it into place if the hash matches.
+pub fn download(url: &str, dest: &Path, sha512: &str) -> Result<(), String> {
+    let part = dest.with_extension("part");
+    fetch_file(url, &part)?;
     let bytes = std::fs::read(&part).map_err(|e| e.to_string())?;
     if !rusting_core::hash::sha512(&bytes).eq_ignore_ascii_case(sha512) {
         let _ = std::fs::remove_file(&part);
@@ -103,6 +138,12 @@ pub fn send(url: &str, headers: &[String], body: Option<&str>) -> Result<String,
     if !allowed(url) {
         return Err(format!("refusing to contact {url}"));
     }
+    #[cfg(target_os = "android")]
+    {
+        let data = crate::phone::fetch("send", url, "", headers, body)?;
+        return String::from_utf8(data).map_err(|_| "response was not UTF-8".into());
+    }
+    #[cfg_attr(target_os = "android", allow(unreachable_code))]
     let quoted = |v: &str| v.replace('\\', "\\\\").replace('"', "\\\"").replace(['\r', '\n'], "");
     let mut config = String::new();
     for h in headers {

@@ -101,6 +101,15 @@ installed until both are off.
 * **Rusting Medic:** `rusting medic <version>` explains common crashes. It is
   our own, smaller alternative to Crash Assistant.
 
+## Rusting on Android (early)
+
+`Rusting-android.apk` on the release page is our own phone launcher: the same
+Rust launcher and screen as on a computer, for 64-bit ARM phones on Android 8
+or newer. It signs in with Microsoft and shows mods, cosmetics, themes and
+settings. It does not start the game yet; until it does, play through Zalith as
+below. The app is signed with a throwaway key for now, so a newer build only
+installs after removing the old one.
+
 ## Android (Zalith Launcher 2)
 
 The Actions build produces `RustingClient-<version>-android.mrpack`.

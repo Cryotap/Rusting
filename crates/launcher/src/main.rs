@@ -6,6 +6,8 @@ mod mods;
 mod mrpack;
 mod net;
 mod online;
+#[cfg(any(target_os = "android", test))]
+mod phone;
 mod profile;
 mod settings;
 mod ui;

@@ -135,6 +135,9 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
         s.uuid = who.uuid.clone();
         s.link.clear();
     }
+    if cfg!(target_os = "android") {
+        return Err("Signed in. Starting Minecraft on phones is not built yet.".into());
+    }
     let root = profile::home()?.join(".rusting");
     let dir = root.join(mc);
     let mut say = |m: String| app.status().message = m;
@@ -686,6 +689,10 @@ pub fn sign_in_window(url: &str, at: Option<(i32, i32)>) -> Option<Child> {
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
         return None;
     }
+    if cfg!(target_os = "android") {
+        println!("SIGNIN {url}");
+        return None;
+    }
     // a sign-in form has no use for the graphics card
     let mut flags = vec![
         "--window-size=500,700",
@@ -708,6 +715,11 @@ pub fn sign_in_window(url: &str, at: Option<(i32, i32)>) -> Option<Child> {
 }
 
 fn open_window(url: &str) {
+    // the Android app reads this and shows the page itself
+    if cfg!(target_os = "android") {
+        println!("SHOW {url}");
+        return;
+    }
     // borderless: no title bar and no browser controls. Edge needs the second flag.
     // no background mode, so the window started after an update gets these flags too
     let flags = ["--kiosk", "--edge-kiosk-type=fullscreen", "--disable-background-mode"];
@@ -729,6 +741,10 @@ pub fn open_browser(url: &str) {
     if std::env::var_os("RUSTING_NO_WINDOW").is_some() {
         return;
     }
+    if cfg!(target_os = "android") {
+        println!("BROWSE {url}");
+        return;
+    }
     let started = if cfg!(windows) {
         net::quiet("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn()
     } else if cfg!(target_os = "macos") {
@@ -742,6 +758,8 @@ pub fn open_browser(url: &str) {
 }
 
 pub fn run() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    crate::phone::exit_with_app();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let host = listener.local_addr().map_err(|e| e.to_string())?.to_string();
     let app = Arc::new(App {
@@ -787,7 +805,8 @@ pub fn run() -> Result<(), String> {
             s.busy || s.playing
         };
         // the window has been closed; background tabs still poll about once a minute
-        if idle > Duration::from_secs(180) && !working {
+        // on a phone the app decides, and a sleeping page is not a closed one
+        if !cfg!(target_os = "android") && idle > Duration::from_secs(180) && !working {
             std::process::exit(0);
         }
     });

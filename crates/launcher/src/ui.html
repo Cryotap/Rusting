@@ -47,6 +47,9 @@
   body.still::before,body.still::after{animation-play-state:paused}
   footer{color:#ffffff55;font-size:.75rem}
   .end{text-align:right}
+  /* a phone held sideways is very short */
+  @media (max-height:520px){:root{font-size:14px}header,footer{padding:.5rem 1rem}main{gap:.5rem;padding:0}h1{font-size:2.6rem}h1+p{margin-top:-.4rem}
+    #play{padding:.6rem 2.4rem;font-size:1.2rem}nav button{white-space:nowrap}.panel{bottom:3.8rem}#settings{top:3.6rem;bottom:auto}#cosmetics{height:74vh}}
   #online{color:#ffffffb0;font-size:.85rem;min-height:1.5em}
   #online:not(:empty)::before{content:"";display:inline-block;width:.5em;height:.5em;margin-right:.45em;border-radius:50%;background:#4ad66d}
   nav{display:flex;gap:.8rem}
