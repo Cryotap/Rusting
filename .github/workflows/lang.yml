@@ -1,0 +1,16 @@
+name: lang
+on:
+  push:
+    branches: [probe-lang]
+permissions:
+  contents: read
+jobs:
+  make:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sSfL https://github.com/Cryotap/Rusting/releases/download/engine-1/translator-linux-x86_64 -o engine
+          chmod +x engine
+          python3 scripts/lang.py ./engine
+          echo "LANGB64 $(gzip -9 < crates/launcher/lang/lang.json | base64 -w0)"
