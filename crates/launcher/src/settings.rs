@@ -19,6 +19,10 @@ pub struct Settings {
     pub downloads: u64,
     /// Two letters, or empty to follow the computer.
     pub language: String,
+    /// Ask the computer to run the game on its faster graphics card.
+    pub gpu: bool,
+    /// Let Java and the game use every processor core for background work.
+    pub threads: bool,
 }
 
 fn is_language(code: &str) -> bool {
@@ -27,7 +31,7 @@ fn is_language(code: &str) -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { memory: 0, java: BTreeMap::new(), args: String::new(), downloads: 24, language: String::new() }
+        Settings { memory: 0, java: BTreeMap::new(), args: String::new(), downloads: 24, language: String::new(), gpu: false, threads: false }
     }
 }
 
@@ -51,6 +55,8 @@ impl Settings {
         out.downloads = number("downloads").map_or(out.downloads, |n| n.clamp(1, 50));
         out.args = j.get("args").and_then(Json::str).unwrap_or("").to_string();
         out.language = j.get("language").and_then(Json::str).filter(|l| is_language(l)).unwrap_or("").to_string();
+        out.gpu = number("gpu") == Some(1);
+        out.threads = number("threads") == Some(1);
         for major in JAVAS {
             if let Some(path) = j.get(&format!("java{major}")).and_then(Json::str) {
                 out.java.insert(major, path.to_string());
@@ -63,6 +69,8 @@ impl Settings {
         let mut map = BTreeMap::new();
         map.insert("memory".to_string(), Json::Num(self.memory as f64));
         map.insert("downloads".to_string(), Json::Num(self.downloads as f64));
+        map.insert("gpu".to_string(), Json::Num(f64::from(u8::from(self.gpu))));
+        map.insert("threads".to_string(), Json::Num(f64::from(u8::from(self.threads))));
         map.insert("args".to_string(), Json::Str(self.args.clone()));
         map.insert("language".to_string(), Json::Str(self.language.clone()));
         for (major, path) in &self.java {
@@ -78,6 +86,8 @@ impl Settings {
         match key {
             "memory" => self.memory = clean_memory(number()?),
             "downloads" => self.downloads = number()?.clamp(1, 50),
+            "gpu" => self.gpu = number()? == 1,
+            "threads" => self.threads = number()? == 1,
             "args" => {
                 if value.len() > 2000 || value.split_whitespace().any(|a| !a.starts_with('-')) {
                     return Err("Each Java argument has to start with a dash".into());
@@ -187,6 +197,9 @@ mod tests {
         s.set("downloads", "900").unwrap();
         assert_eq!(s.downloads, 50);
         s.set("args", "-XX:+UseZGC -Dx=1").unwrap();
+        s.set("gpu", "1").unwrap();
+        s.set("threads", "1").unwrap();
+        assert!(s.gpu && s.threads);
         assert!(s.set("args", "-Xss2M evil.Main").is_err());
         assert!(s.set("java21", "/no/such/java").is_err());
         assert_eq!(Settings::from(&Json::parse(&s.to_json().dump()).unwrap()), s);

@@ -369,6 +369,8 @@ fn settings_state(installed: Option<u64>) -> Json {
         ("java", Json::Arr(javas)),
         ("folder", text(&folder)),
         ("language", text(&s.language)),
+        ("gpu", Json::Bool(s.gpu)),
+        ("threads", Json::Bool(s.threads)),
     ])
 }
 
