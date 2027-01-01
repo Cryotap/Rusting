@@ -107,7 +107,7 @@ installed until both are off.
 Rust launcher and screen as on a computer, for 64-bit ARM phones on Android 8
 or newer. It signs in with Microsoft and shows mods, cosmetics, themes and
 settings. Pressing Play downloads Java and the game (several hundred MB, once)
-and checks that Java starts. The game itself does not start yet; until it does, play through Zalith
+and opens a test screen that Java draws on. The game itself does not start yet; until it does, play through Zalith
 as below. The `runtime` branch builds that Java from OpenJDK's source.
 
 It updates itself when opened: Android asks you to allow it, then you open

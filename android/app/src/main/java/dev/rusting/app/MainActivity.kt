@@ -2,6 +2,7 @@ package dev.rusting.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -75,6 +76,7 @@ class MainActivity : Activity() {
                     "SHOW" -> runOnUiThread { page.loadUrl(url) }
                     "SIGNIN" -> runOnUiThread { showSignIn(url) }
                     "BROWSE" -> runOnUiThread { browse(Uri.parse(url)) }
+                    "GAME" -> runOnUiThread { openGame(url) }
                     // the launcher has already checked this file against the release
                     "INSTALL" -> runCatching { Installer.install(this, File(url)) }
                 }
@@ -106,6 +108,29 @@ class MainActivity : Activity() {
             it.destroy()
         }
         signIn = null
+    }
+
+    private var playing = false
+
+    private fun openGame(java: String) {
+        playing = true
+        File(filesDir, GameActivity.LOG).delete()
+        startActivity(Intent(this, GameActivity::class.java).putExtra(GameActivity.HOME, java))
+    }
+
+    // back from the game: if it never drew anything, show what it had to say
+    override fun onResume() {
+        super.onResume()
+        if (!playing) return
+        playing = false
+        val log = File(filesDir, GameActivity.LOG)
+        val said = if (log.isFile) log.readText() else ""
+        if ("first frame" in said) return
+        AlertDialog.Builder(this)
+            .setTitle("The game screen did not draw")
+            .setMessage(said.takeLast(1500).ifBlank { "It closed without saying why." })
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun browse(url: Uri) {

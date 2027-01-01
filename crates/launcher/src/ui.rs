@@ -158,7 +158,8 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
         // the folder above bin/java
         let home = ready.java.parent().and_then(|p| p.parent()).ok_or("no Java")?;
         crate::runtime::check(home)?;
-        return Err("Minecraft is downloaded and Java works. Drawing the game on a phone comes next.".into());
+        println!("GAME {}", home.display());
+        return Err("Minecraft is downloaded. The game screen is a first test; Minecraft itself is not on it yet.".into());
     }
     #[cfg_attr(target_os = "android", allow(unreachable_code))]
     say("Starting Minecraft".into());

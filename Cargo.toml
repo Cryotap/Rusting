@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/launcher", "crates/example-mod"]
+members = ["crates/core", "crates/launcher", "crates/phone", "crates/example-mod"]
 
 [profile.release]
 lto = "fat"
