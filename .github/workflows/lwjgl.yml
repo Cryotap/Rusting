@@ -46,8 +46,43 @@ jobs:
           name: lwjgl-${{ matrix.lwjgl }}
           path: out/*
 
+  # turns the desktop OpenGL Minecraft speaks into the OpenGL ES phones have
+  renderer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: MobileGL-Dev/MobileGlues
+          ref: e341beb88fea57e9e4153d36efa0ba1333f77dc0
+          persist-credentials: false
+      - name: fetch the parts it is built from
+        run: |
+          cd MobileGlues-cpp
+          git submodule update --init --depth 1 3rdparty/glslang 3rdparty/SPIRV-Cross 3rdparty/xxhash include/ska
+      - name: build
+        run: |
+          ndk=$ANDROID_NDK_LATEST_HOME
+          tools=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
+          cmake -S MobileGlues-cpp -B obj \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384
+          cmake --build obj -j"$(nproc)" --target mobileglues
+          mkdir libs out
+          find obj -name libmobileglues.so -exec cp {} libs/ \;
+          "$tools/llvm-strip" --strip-unneeded libs/libmobileglues.so
+          "$tools/llvm-readelf" -d libs/libmobileglues.so | grep NEEDED
+          echo "gl exports: $("$tools/llvm-nm" -D --defined-only libs/libmobileglues.so | grep -c ' T gl')"
+          cp LICENSE libs/LICENSE-mobileglues.txt
+          echo "Source: https://github.com/MobileGL-Dev/MobileGlues at $(git rev-parse HEAD)" > libs/SOURCE-mobileglues.txt
+          (cd libs && zip -qr -9 ../out/mobileglues-android-arm64.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobileglues
+          path: out/*
+
   publish:
-    needs: natives
+    needs: [natives, renderer]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -63,5 +98,6 @@ jobs:
           cd out
           sha256sum *.zip | tee SHA256SUMS
           gh release view lwjgl-1 --repo "$REPO" >/dev/null 2>&1 || gh release create lwjgl-1 --repo "$REPO" --prerelease --title "Graphics libraries for the phone app" \
-            --notes "Native libraries of LWJGL (BSD 3-Clause), libffi (MIT) and FreeType (FreeType License) built for 64-bit ARM Android. Licence texts are inside each zip. Portions of this software are copyright The FreeType Project (freetype.org)."
+            --notes "Native libraries of LWJGL (BSD 3-Clause), libffi (MIT) and FreeType (FreeType License), and MobileGlues (LGPL 2.1), built for 64-bit ARM Android. Licence texts are inside each zip. Portions of this software are copyright The FreeType Project (freetype.org)."
+          gh release edit lwjgl-1 --repo "$REPO" --notes "LWJGL (BSD 3-Clause), libffi (MIT), FreeType (FreeType License) and MobileGlues (LGPL 2.1) built for 64-bit ARM Android from upstream source. Licence texts and source details are inside each zip. Portions of this software are copyright The FreeType Project (freetype.org)."
           gh release upload lwjgl-1 --repo "$REPO" --clobber *
