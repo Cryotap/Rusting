@@ -42,7 +42,8 @@ core=("$modules"/core/src/main/c/*.c "$modules"/core/src/generated/c/*.c)
 for source in "$modules"/core/src/generated/c/linux/*.c; do
     case $source in *liburing*) ;; *) core+=("$source") ;; esac
 done
-libs=$root/ffi/lib/libffi.a library lwjgl "-I$root/ffi/include" -- "${core[@]}"
+# LWJGL ships the libffi headers it was written against.
+libs=$root/ffi/lib/libffi.a library lwjgl "-I$modules/core/src/main/c/libffi" "-I$modules/core/src/main/c/libffi/aarch64" -- "${core[@]}"
 
 gl=()
 for source in "$modules"/opengl/src/generated/c/*.c; do
