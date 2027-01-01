@@ -101,6 +101,11 @@
   <div class="row"><span>Memory</span><input type="range" id="memory" min="1024" step="256" aria-label="Memory for the game"><span id="amount"></span><button id="auto">Automatic</button></div>
   <p>The most memory the game may use.</p>
   <div class="row"><span>Java arguments</span><input id="args" placeholder="Extra arguments, such as -XX:+UseZGC" spellcheck="false"></div>
+  <h2>Performance</h2>
+  <div class="row"><span>Fast graphics card</span><input type="checkbox" id="gpu" aria-label="Fast graphics card"></div>
+  <p>For computers with two graphics cards, such as gaming laptops.</p>
+  <div class="row"><span>Extra processor threads</span><input type="checkbox" id="threads" aria-label="Extra processor threads"></div>
+  <p>Loads the world with every core. Turn it off if the game stutters.</p>
   <h2>Resources</h2>
   <div class="row"><span>Game folder</span><input id="folder" readonly><button id="open">Open</button></div>
   <div class="row"><span>Downloads at once</span><input type="range" id="downloads" min="1" max="50" aria-label="Downloads at once"><span id="count"></span></div>
@@ -250,6 +255,8 @@
     $("memory").value = c.memory || Math.min(4096, c.installed / 2);
     $("amount").textContent = c.memory ? gigabytes(c.memory) : "Automatic";
     $("args").value = c.args;
+    $("gpu").checked = c.gpu;
+    $("threads").checked = c.threads;
     $("folder").value = c.folder;
     $("downloads").value = c.downloads;
     $("count").textContent = c.downloads;
@@ -277,6 +284,7 @@
   $("downloads").oninput = () => $("count").textContent = $("downloads").value;
   $("downloads").onchange = () => save("downloads", $("downloads").value);
   $("args").onchange = () => save("args", $("args").value);
+  for (const id of ["gpu", "threads"]) $(id).onchange = () => save(id, $(id).checked ? 1 : 0);
   $("language").onchange = () => save("language", $("language").value);
   $("open").onclick = () => call("POST", "folder");
   $("purge").onclick = () => call("POST", "purge");

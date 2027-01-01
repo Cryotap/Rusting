@@ -420,6 +420,9 @@ fn command_line(install: &Install, mc: &str, game: &Path, who: &Session) -> Resu
     let of = |j: &Json, part: &str, out: &mut Vec<String>| arguments(j.get("arguments").and_then(|a| a.get(part)), out);
     of(&install.version, "jvm", &mut args);
     of(&install.fabric, "jvm", &mut args);
+    if chosen.threads {
+        args.extend(thread_arguments(std::thread::available_parallelism().map_or(4, |n| n.get())));
+    }
     // the player's own come last, so they win over ours
     args.extend(chosen.args.split_whitespace().map(str::to_string));
     args.push(string(&install.fabric, "mainClass")?.to_string());
@@ -432,14 +435,21 @@ pub fn start(install: &Install, mc: &str, game: &Path, who: &Session) -> Result<
     std::fs::create_dir_all(game.join("logs")).map_err(|e| e.to_string())?;
     let log = std::fs::File::create(game.join("logs/launcher.log")).map_err(|e| e.to_string())?;
     let errors = log.try_clone().map_err(|e| e.to_string())?;
-    net::quiet(&install.java)
-        .args(command_line(install, mc, game, who)?)
+    let mut java = net::quiet(&install.java);
+    crate::graphics::prefer(&mut java, &install.java, Settings::load().gpu);
+    java.args(command_line(install, mc, game, who)?)
         .current_dir(game)
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(errors)
         .spawn()
         .map_err(|e| format!("could not start Java: {e}"))
+}
+
+/// The game starts with one background worker fewer than there are cores, and
+/// Java holds back too. This lets both use them all.
+fn thread_arguments(cores: usize) -> [String; 2] {
+    [format!("-Dmax.bg.threads={}", cores.clamp(1, 255)), "-XX:+ParallelRefProcEnabled".into()]
 }
 
 #[cfg(test)]

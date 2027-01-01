@@ -93,3 +93,8 @@ Microsoft refused the sign-in: {}
 Each Java argument has to start with a dash
 That is not a number
 could not download Fabric API, which Rusting needs; check your connection
+Performance
+Fast graphics card
+For computers with two graphics cards, such as gaming laptops.
+Extra processor threads
+Loads the world with every core. Turn it off if the game stutters.

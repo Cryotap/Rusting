@@ -1,5 +1,6 @@
 mod auth;
 mod game;
+mod graphics;
 mod medic;
 mod mods;
 mod mrpack;
