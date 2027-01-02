@@ -914,6 +914,7 @@ public final class Client {
                 case 4 -> c.item(b.get(), b.getShort(), b.getShort());
                 case 5 -> c.particle(b.getDouble(), b.getDouble(), b.getDouble(), b.getInt(), b.getFloat());
                 case 6 -> c.action(b.get() & 255);
+                case 9 -> c.zoom(b.getShort());
                 case 7 -> c.field(b.get(), b.getShort(), b.getShort(), b.getShort());
                 case 8 -> c.model(b.getShort(), b.getShort(), b.getShort(), b.getShort());
                 default -> {

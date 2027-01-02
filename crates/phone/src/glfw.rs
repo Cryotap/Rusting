@@ -5,7 +5,7 @@
 //! Contexts and drawing go through the renderer library, which offers EGL and
 //! turns Minecraft's OpenGL into the phone's OpenGL ES.
 
-use crate::surface::{self, Input, GRABBED, SHOWN};
+use crate::surface::{self, Input, GRABBED, KEYBOARD, OWN_MENU, SHOWN};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -88,9 +88,9 @@ static USER_POINTER: AtomicUsize = AtomicUsize::new(0);
 static UNTOLD: AtomicBool = AtomicBool::new(false);
 
 /// A finger held still this long in a world is the left button held down.
-const HOLD: f64 = 0.35;
+const HOLD: f64 = 0.2;
 /// How far, in pixels, a finger may wander and still count as still.
-const SLACK: f64 = 24.0;
+const SLACK: f64 = 40.0;
 
 struct Finger {
     since: f64,
@@ -207,7 +207,7 @@ nothing!(
     glfwSetWindowTitle, glfwGetWindowTitle, glfwSetWindowIcon, glfwSetWindowPos, glfwSetWindowSizeLimits,
     glfwSetWindowAspectRatio, glfwSetWindowOpacity, glfwIconifyWindow, glfwRestoreWindow,
     glfwMaximizeWindow, glfwShowWindow, glfwHideWindow, glfwFocusWindow, glfwRequestWindowAttention,
-    glfwGetWindowMonitor, glfwSetWindowAttrib, glfwPostEmptyEvent,
+    glfwGetWindowMonitor, glfwPostEmptyEvent,
     glfwRawMouseMotionSupported, glfwGetKeyName, glfwDestroyCursor,
     glfwSetCursor, glfwJoystickPresent, glfwGetJoystickName, glfwGetJoystickGUID, glfwSetJoystickUserPointer,
     glfwGetJoystickUserPointer, glfwJoystickIsGamepad, glfwUpdateGamepadMappings, glfwGetGamepadName,
@@ -664,6 +664,16 @@ pub extern "C" fn glfwSetWindowMonitor() {
     UNTOLD.store(true, SeqCst);
 }
 
+/// The Rusting mod's word to the app, under numbers GLFW does not use.
+#[no_mangle]
+pub extern "C" fn glfwSetWindowAttrib(_window: usize, attribute: c_int, value: c_int) {
+    match attribute {
+        0x5255_0001 => OWN_MENU.store(value != 0, SeqCst),
+        0x5255_0002 => KEYBOARD.store(true, SeqCst),
+        _ => {}
+    }
+}
+
 fn deliver() {
     if UNTOLD.swap(false, SeqCst) {
         announce();
@@ -673,6 +683,7 @@ fn deliver() {
             Input::Touch { x, y, down } => touched(x, y, down),
             Input::Key { key: code, down } => key(code, down),
             Input::Scroll(amount) => scroll(amount),
+            Input::Button { which, down } => button(which, down),
             Input::Char(code) => typed(code),
         }
     }

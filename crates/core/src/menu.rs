@@ -158,6 +158,8 @@ pub struct Menu {
     reach: i32,
     track: (i32, i32, i32),
     dragging: bool,
+    /// the title page is drawn larger on a phone, so clicks must be scaled back
+    zoomed: bool,
     /// the friend whose settings are showing
     settings_of: Option<usize>,
     /// 0 off, 1 on, 2 Iris not installed
@@ -185,6 +187,7 @@ impl Default for Menu {
             reach: 0,
             track: (0, 0, 0),
             dragging: false,
+            zoomed: false,
             settings_of: None,
             shaders: 2,
             owned: 0,
@@ -196,6 +199,11 @@ impl Default for Menu {
             buttons: Vec::new(),
         }
     }
+}
+
+/// A length on the screen in the units of a page drawn half as large again.
+fn unzoomed(length: i32) -> i32 {
+    (length * 2 + 2) / 3
 }
 
 /// Rectangle with the corner pixels knocked off.
@@ -220,6 +228,14 @@ pub(crate) fn icon(out: &mut Writer, shape: &Icon, x: i32, y: i32, argb: u32) {
 impl Menu {
     pub fn draw(&mut self, cfg: &Config, auth: u8, s: Screen, out: &mut Writer) {
         self.buttons.clear();
+        // the title page is small for a thumb
+        self.zoomed = cfg!(target_os = "android") && auth == SIGNED_IN && self.page == Page::Title;
+        let s = if self.zoomed {
+            out.zoom(150);
+            Screen { w: unzoomed(s.w), h: unzoomed(s.h), mouse: (s.mouse.0 * 2 / 3, s.mouse.1 * 2 / 3), ..s }
+        } else {
+            s
+        };
         if s.in_world {
             out.rect(0, 0, s.w, s.h, 0xd80c_0a09);
         } else {
@@ -278,6 +294,12 @@ impl Menu {
     fn title(&mut self, s: &Screen, out: &mut Writer) {
         let top = (s.h / 2 - 68).max(10);
         wordmark(s.w / 2, top, out);
+        // a phone has no key to close the menu with
+        if s.in_world && cfg!(target_os = "android") {
+            let hot = self.area(s.mouse, 8, 8, 18, 18, Hit::Home);
+            pill(out, 8, 8, 18, 18, if hot { GLASS_HOT } else { GLASS });
+            icon(out, &BACK, 13, 13, if hot { accent() } else { MUTED });
+        }
         self.text_button(out, s, top + 46, "Singleplayer", Hit::Action(OPEN_SINGLEPLAYER));
         self.text_button(out, s, top + 68, "Multiplayer", Hit::Action(OPEN_MULTIPLAYER));
         self.icon_row(out, s, top + 96, &[
@@ -694,6 +716,7 @@ impl Menu {
 
     /// Returns an action for Java to carry out, and whether settings changed.
     pub fn click(&mut self, cfg: &mut Config, x: i32, y: i32, in_world: bool) -> (Option<u8>, bool) {
+        let (x, y) = if self.zoomed { (x * 2 / 3, y * 2 / 3) } else { (x, y) };
         let hit = self
             .buttons
             .iter()

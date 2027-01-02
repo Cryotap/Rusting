@@ -40,10 +40,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var chat: View
     private lateinit var menu: View
     private val ticks = Handler(Looper.getMainLooper())
+    private var ownMenu = false
 
     private external fun show(surface: Surface)
     private external fun touch(x: Int, y: Int, down: Boolean)
     private external fun key(key: Int, down: Boolean)
+    private external fun mouse(button: Int, down: Boolean)
     private external fun scroll(notches: Int)
     private external fun typed(code: Int)
     private external fun state(): Int
@@ -55,23 +57,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val screen = SurfaceView(this)
         screen.holder.addCallback(this)
-        screen.setOnTouchListener { _, event ->
-            val down = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
-            if (started) touch(event.x.toInt(), event.y.toInt(), down)
-            true
-        }
         note = TextView(this).apply {
             text = "Starting Minecraft. The first time takes a few minutes."
             setTextColor(0xffffffff.toInt())
             textSize = 16f
             gravity = Gravity.CENTER
         }
-        controls = controls()
+        val pad = pad()
         typing = typingBar()
         setContentView(FrameLayout(this).apply {
             addView(screen)
             addView(note)
-            addView(controls)
+            addView(pad)
             addView(topButtons())
             addView(typing, FrameLayout.LayoutParams(unit() * 7, unit(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = unit()
@@ -183,20 +180,129 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         typing.visibility = View.GONE
     }
 
+    /** One of the buttons drawn over a world. [code] is a key, or [USE]. */
+    private class Press(val view: View, val code: Int)
+
+    /** What one finger is doing, decided by where it came down. */
+    private sealed class Finger {
+        object Look : Finger()
+        class Walk(var x: Float, var y: Float) : Finger()
+        class Button(val code: Int) : Finger()
+    }
+
+    private val buttons = ArrayList<Press>()
+    private val fingers = HashMap<Int, Finger>()
+    private var held = emptySet<Int>()
+
+    /**
+     * The whole screen as one touch area. Android gives a finger to the view it
+     * lands on for good, so separate buttons could neither be slid between nor
+     * used while another finger looks around.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun pad(): View {
+        val pad = FrameLayout(this)
+        pad.addView(controls())
+        pad.setOnTouchListener { _, event ->
+            if (started) handle(event)
+            true
+        }
+        return pad
+    }
+
+    private fun handle(event: MotionEvent) {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(id, event.getX(index), event.getY(index))
+            MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
+                when (val finger = fingers[event.getPointerId(i)]) {
+                    is Finger.Look -> touch(event.getX(i).toInt(), event.getY(i).toInt(), true)
+                    is Finger.Walk -> {
+                        finger.x = event.getX(i)
+                        finger.y = event.getY(i)
+                    }
+                    else -> {}
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                if (fingers.remove(id) is Finger.Look) {
+                    touch(event.getX(index).toInt(), event.getY(index).toInt(), false)
+                }
+                if (event.actionMasked != MotionEvent.ACTION_POINTER_UP) fingers.clear()
+            }
+        }
+        press()
+    }
+
+    private fun down(id: Int, x: Float, y: Float) {
+        if (controls.visibility == View.VISIBLE) {
+            val unit = unit()
+            val button = buttons.firstOrNull {
+                x >= it.view.left && x < it.view.right && y >= it.view.top && y < it.view.bottom
+            }
+            // the arrows and the gaps between them are one pad
+            val edge = unit / 3
+            val bottom = controls.height - edge
+            if (x < edge + unit * 13 / 4 && y > bottom - unit * 13 / 4) {
+                fingers[id] = Finger.Walk(x, y)
+                return
+            }
+            if (button != null) {
+                if (button.code == ITEM) scroll(-1) else fingers[id] = Finger.Button(button.code)
+                return
+            }
+        }
+        if (fingers.values.none { it is Finger.Look }) {
+            fingers[id] = Finger.Look
+            touch(x.toInt(), y.toInt(), true)
+        }
+    }
+
+    /** Which way a finger on the arrows is pointing: one key, or two at a corner. */
+    private fun walking(finger: Finger.Walk): List<Int> {
+        val unit = unit()
+        val across = finger.x - (unit / 3 + unit * 3 / 2)
+        val along = finger.y - (controls.height - unit / 3 - unit * 3 / 2)
+        val far = kotlin.math.hypot(across, along)
+        if (far < unit / 4) return emptyList()
+        // sin 22.5 degrees, which makes all eight ways as wide as each other
+        val part = far * 0.383f
+        return listOfNotNull(
+            if (along < -part) W else if (along > part) S else null,
+            if (across < -part) A else if (across > part) D else null,
+        )
+    }
+
+    /** Presses and releases whatever has changed since the last touch. */
+    private fun press() {
+        val now = HashSet<Int>()
+        for (finger in fingers.values) {
+            when (finger) {
+                is Finger.Walk -> now.addAll(walking(finger))
+                is Finger.Button -> now.add(finger.code)
+                Finger.Look -> {}
+            }
+        }
+        for (code in held - now) if (code == USE) mouse(1, false) else key(code, false)
+        for (code in now - held) if (code == USE) mouse(1, true) else key(code, true)
+        held = now
+    }
+
+    /** Leaving the world lets go of every button, but not of a finger on a menu. */
+    private fun letGo() {
+        fingers.values.removeAll { it !is Finger.Look }
+        press()
+    }
+
     /** The buttons for a world: walking on the left, the rest on the right. */
     private fun controls(): View {
         val unit = unit()
         val layer = FrameLayout(this)
 
-        fun button(words: String, side: Int, across: Int, up: Int, press: (Boolean) -> Unit) {
+        fun button(words: String, side: Int, across: Int, up: Int, code: Int) {
             val view = label(words, if (words.length > 5) 10f else 18f)
-            view.setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> press(true)
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> press(false)
-                }
-                true
-            }
+            buttons.add(Press(view, code))
             layer.addView(view, FrameLayout.LayoutParams(unit - 6, unit - 6, Gravity.BOTTOM or side).apply {
                 val edge = unit / 3 + across * unit
                 if (side == Gravity.START) leftMargin = edge else rightMargin = edge
@@ -204,16 +310,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             })
         }
 
-        // GLFW's numbers for W, A, S, D, E, space and left shift
-        button("▲", Gravity.START, 1, 2) { key(87, it) }
-        button("◀", Gravity.START, 0, 1) { key(65, it) }
-        button("▼", Gravity.START, 1, 0) { key(83, it) }
-        button("▶", Gravity.START, 2, 1) { key(68, it) }
-        button("Jump", Gravity.END, 0, 1) { key(32, it) }
-        button("Sneak", Gravity.END, 1, 0) { key(340, it) }
-        button("Inventory", Gravity.END, 0, 2) { key(69, it) }
-        button("Item", Gravity.END, 1, 2) { if (it) scroll(-1) }
+        button("▲", Gravity.START, 1, 2, W)
+        button("◀", Gravity.START, 0, 1, A)
+        button("▼", Gravity.START, 1, 0, S)
+        button("▶", Gravity.START, 2, 1, D)
+        // GLFW's numbers for space, left shift and E
+        button("Jump", Gravity.END, 0, 1, 32)
+        button("Sneak", Gravity.END, 1, 0, 340)
+        button("Use", Gravity.END, 1, 1, USE)
+        button("Inventory", Gravity.END, 0, 2, 69)
+        button("Item", Gravity.END, 1, 2, ITEM)
         layer.visibility = View.GONE
+        controls = layer
         return layer
     }
 
@@ -224,11 +332,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             if (now and 1 != 0) note.visibility = View.GONE
             val drawn = now and 1 != 0
             val world = now and 2 != 0
+            // the Rusting menu has its own back arrow, and these only cover it
+            val rusting = now and 4 != 0
+            if (controls.visibility == View.VISIBLE && !world) letGo()
             controls.visibility = if (world) View.VISIBLE else View.GONE
-            escape.visibility = if (drawn) View.VISIBLE else View.GONE
+            escape.visibility = if (drawn && !rusting) View.VISIBLE else View.GONE
             chat.visibility = if (world) View.VISIBLE else View.GONE
             menu.visibility = if (world) View.VISIBLE else View.GONE
-            keyboard.visibility = if (drawn && !world) View.VISIBLE else View.GONE
+            keyboard.visibility = if (drawn && !world && !rusting) View.VISIBLE else View.GONE
+            // one of its text boxes was tapped
+            if (now and 8 != 0) openKeyboard()
+            if (ownMenu && !rusting) closeKeyboard()
+            ownMenu = rusting
             ticks.postDelayed(this, 250)
         }
     }
@@ -279,6 +394,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        // GLFW's numbers for the walking keys
+        private const val W = 87
+        private const val A = 65
+        private const val S = 83
+        private const val D = 68
+        // not keys: the right mouse button held, and one step along the hotbar
+        private const val USE = -1
+        private const val ITEM = -2
         const val HOME = "home"
         const val LOG = "game.log"
     }

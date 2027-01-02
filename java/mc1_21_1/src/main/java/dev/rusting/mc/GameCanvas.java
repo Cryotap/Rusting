@@ -19,6 +19,33 @@ class GameCanvas implements Canvas {
         return g.guiHeight();
     }
 
+    private boolean zoomed;
+
+    @Override
+    public void zoom(int percent) {
+        zoomed = true;
+        var pose = g.pose();
+        //#if >=1.21.6
+        //- pose.pushMatrix();
+        //- pose.scale(percent / 100f, percent / 100f);
+        //#else
+        pose.pushPose();
+        pose.scale(percent / 100f, percent / 100f, 1);
+        //#endif
+    }
+
+    /** Puts the size back after a zoomed page. */
+    void end() {
+        if (zoomed) {
+            zoomed = false;
+            //#if >=1.21.6
+            //- g.pose().popMatrix();
+            //#else
+            g.pose().popPose();
+            //#endif
+        }
+    }
+
     @Override
     public void rect(int x, int y, int w, int h, int argb) {
         g.fill(x, y, x + w, y + h, argb);

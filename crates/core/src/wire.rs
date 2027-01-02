@@ -56,6 +56,7 @@ pub const PARTICLE: u8 = 5;
 pub const ACTION: u8 = 6;
 pub const FIELD: u8 = 7;
 pub const MODEL: u8 = 8;
+pub const ZOOM: u8 = 9;
 
 /// Draw list. A command that would not fit is dropped whole.
 pub struct Writer<'a> {
@@ -148,6 +149,11 @@ impl<'a> Writer<'a> {
     pub fn model(&mut self, x: i32, y: i32, w: i32, h: i32) {
         let pos = Self::quad(x, y, w, h);
         self.raw(&[&[MODEL], &pos[..]]);
+    }
+
+    /// Everything after this is drawn this much larger, as a percentage.
+    pub fn zoom(&mut self, percent: u16) {
+        self.raw(&[&[ZOOM], &percent.to_le_bytes()]);
     }
 
     pub fn action(&mut self, code: u8) {

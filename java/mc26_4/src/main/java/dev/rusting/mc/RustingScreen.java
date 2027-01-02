@@ -29,11 +29,17 @@ final class RustingScreen extends Screen {
         for (var box : typing.boxes()) {
             addWidget(box);
         }
+        Phone.menu(true);
+    }
+
+    @Override
+    public void removed() {
+        Phone.menu(false);
     }
 
     private void paint(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         typing.begin();
-        RustingMod.client.menu(width, height, mouseX, mouseY, minecraft.level != null, new GameCanvas(graphics) {
+        var canvas = new GameCanvas(graphics) {
             @Override
             public void field(int kind, int x, int y, int wide) {
                 if (typing.place(kind, x, y, wide)) {
@@ -41,7 +47,9 @@ final class RustingScreen extends Screen {
                     typing.boxes()[kind - 1].setFocused(true);
                 }
             }
-        });
+        };
+        RustingMod.client.menu(width, height, mouseX, mouseY, minecraft.level != null, canvas);
+        canvas.end();
         typing.draw(graphics, mouseX, mouseY, delta);
     }
 
@@ -84,6 +92,7 @@ final class RustingScreen extends Screen {
             return false;
         }
         if (typing.over(event.x(), event.y())) {
+            Phone.keyboard();
             return super.mouseClicked(event, doubled);
         }
         RustingMod.client.click((int) event.x(), (int) event.y(), minecraft.level != null, new dev.rusting.Canvas() {

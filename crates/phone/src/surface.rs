@@ -21,6 +21,8 @@ pub enum Input {
     Touch { x: f64, y: f64, down: bool },
     /// One of the buttons drawn over the game, by GLFW's key number.
     Key { key: c_int, down: bool },
+    /// A mouse button held by a button over the game.
+    Button { which: c_int, down: bool },
     /// A character from the keyboard.
     Char(u32),
     /// One notch of the mouse wheel.
@@ -30,6 +32,9 @@ pub enum Input {
 static INPUT: Mutex<Vec<Input>> = Mutex::new(Vec::new());
 /// Whether the game has taken the pointer, which means a world is being played.
 pub static GRABBED: AtomicBool = AtomicBool::new(false);
+/// Whether the Rusting menu is up, and whether one of its boxes was tapped.
+pub static OWN_MENU: AtomicBool = AtomicBool::new(false);
+pub static KEYBOARD: AtomicBool = AtomicBool::new(false);
 /// Whether anything has been drawn yet.
 pub static SHOWN: AtomicBool = AtomicBool::new(false);
 

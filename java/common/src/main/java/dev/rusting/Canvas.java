@@ -15,6 +15,9 @@ public interface Canvas {
 
     default void action(int code) {}
 
+    /** Draw what follows this much larger, as a percentage. */
+    default void zoom(int percent) {}
+
     /** The live player model, inside this box. */
     default void model(int x, int y, int width, int height) {}
 
