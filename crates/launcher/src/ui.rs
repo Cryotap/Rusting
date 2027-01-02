@@ -158,8 +158,13 @@ fn play(app: &App, mc: &str) -> Result<String, String> {
         // the folder above bin/java
         let home = ready.java.parent().and_then(|p| p.parent()).ok_or("no Java")?;
         crate::runtime::check(home)?;
+        game::hand_over(&ready, mc, &dir, &who, &profile::home()?.join("game.launch"))?;
         println!("GAME {}", home.display());
-        return Err("Minecraft is downloaded. The game screen is a first test; Minecraft itself is not on it yet.".into());
+        return Ok(if skipped.is_empty() {
+            "Ready".into()
+        } else {
+            format!("Started without {}", skipped.join(", "))
+        });
     }
     #[cfg_attr(target_os = "android", allow(unreachable_code))]
     say("Starting Minecraft".into());

@@ -5,10 +5,10 @@
 //! Contexts and drawing go through the renderer library, which offers EGL and
 //! turns Minecraft's OpenGL into the phone's OpenGL ES.
 
-use crate::surface;
+use crate::surface::{self, Input, GRABBED, SHOWN};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
 type Handle = *mut c_void;
@@ -82,12 +82,34 @@ static CONTEXT: AtomicUsize = AtomicUsize::new(0);
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
 static CLOSING: AtomicBool = AtomicBool::new(false);
-static SHOWN: AtomicBool = AtomicBool::new(false);
-static PRESSED: AtomicBool = AtomicBool::new(false);
-/// Where the finger last was, as `x << 32 | y`; it stays after lifting.
-static CURSOR: AtomicI64 = AtomicI64::new(0);
-static CURSOR_MODE: AtomicUsize = AtomicUsize::new(0x34001);
 static USER_POINTER: AtomicUsize = AtomicUsize::new(0);
+
+/// A finger held still this long in a world is the left button held down.
+const HOLD: f64 = 0.35;
+/// How far, in pixels, a finger may wander and still count as still.
+const SLACK: f64 = 24.0;
+
+struct Finger {
+    since: f64,
+    from: (f64, f64),
+    last: (f64, f64),
+    wandered: bool,
+    /// The mouse button this finger is holding down.
+    holds: Option<c_int>,
+}
+
+struct Mouse {
+    cursor: (f64, f64),
+    finger: Option<Finger>,
+    buttons: [bool; 2],
+}
+
+static MOUSE: Mutex<Mouse> = Mutex::new(Mouse { cursor: (0.0, 0.0), finger: None, buttons: [false; 2] });
+static KEYS: [AtomicBool; 349] = [const { AtomicBool::new(false) }; 349];
+
+fn mouse() -> MutexGuard<'static, Mouse> {
+    MOUSE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn clock() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -168,7 +190,7 @@ nothing!(
     glfwSetWindowAspectRatio, glfwSetWindowSize, glfwSetWindowOpacity, glfwIconifyWindow, glfwRestoreWindow,
     glfwMaximizeWindow, glfwShowWindow, glfwHideWindow, glfwFocusWindow, glfwRequestWindowAttention,
     glfwGetWindowMonitor, glfwSetWindowMonitor, glfwSetWindowAttrib, glfwPostEmptyEvent,
-    glfwRawMouseMotionSupported, glfwGetKeyName, glfwGetKey, glfwSetCursorPos, glfwDestroyCursor,
+    glfwRawMouseMotionSupported, glfwGetKeyName, glfwDestroyCursor,
     glfwSetCursor, glfwJoystickPresent, glfwGetJoystickName, glfwGetJoystickGUID, glfwSetJoystickUserPointer,
     glfwGetJoystickUserPointer, glfwJoystickIsGamepad, glfwUpdateGamepadMappings, glfwGetGamepadName,
     glfwGetGamepadState, glfwSetClipboardString, glfwExtensionSupported, glfwTerminate, glfwDestroyWindow
@@ -463,31 +485,125 @@ pub extern "C" fn glfwGetWindowUserPointer(_window: usize) -> usize {
     USER_POINTER.load(SeqCst)
 }
 
-/// Turns what the finger did since last time into mouse events.
-fn deliver() {
-    type Cursor = unsafe extern "C" fn(usize, f64, f64);
-    type Button = unsafe extern "C" fn(usize, c_int, c_int, c_int);
+// Callbacks are only ever run from the thread that polls, as GLFW does, and
+// never with the mouse locked, since the game may call back into us.
 
-    let spot = surface::TOUCH.load(SeqCst);
-    let down = spot >= 0;
-    if down && CURSOR.swap(spot, SeqCst) != spot {
-        let callback = ON_CURSOR.load(SeqCst);
-        if callback != 0 {
-            // SAFETY: LWJGL registered this as a cursor position callback
-            let callback: Cursor = unsafe { std::mem::transmute(callback) };
-            // SAFETY: called from the thread that polls, as GLFW does
-            unsafe { callback(WINDOW, f64::from((spot >> 32) as i32), f64::from(spot as i32)) };
+fn moved(x: f64, y: f64) {
+    mouse().cursor = (x, y);
+    let callback = ON_CURSOR.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a cursor position callback
+        let callback: unsafe extern "C" fn(usize, f64, f64) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, x, y) };
+    }
+}
+
+fn button(which: c_int, down: bool) {
+    let Some(index) = usize::try_from(which).ok().filter(|&i| i < 2) else { return };
+    mouse().buttons[index] = down;
+    let callback = ON_BUTTON.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a mouse button callback
+        let callback: unsafe extern "C" fn(usize, c_int, c_int, c_int) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, which, c_int::from(down), 0) };
+    }
+}
+
+fn key(code: c_int, down: bool) {
+    let Some(state) = usize::try_from(code).ok().and_then(|i| KEYS.get(i)) else { return };
+    state.store(down, SeqCst);
+    let callback = ON_KEY.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a key callback
+        let callback: unsafe extern "C" fn(usize, c_int, c_int, c_int, c_int) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, code, code, c_int::from(down), 0) };
+    }
+}
+
+fn scroll(amount: f64) {
+    let callback = ON_SCROLL.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a scroll callback
+        let callback: unsafe extern "C" fn(usize, f64, f64) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, 0.0, amount) };
+    }
+}
+
+/// On a menu the finger is the mouse. In a world, dragging looks around, a tap
+/// is the right button and holding still is the left one.
+fn touched(x: f64, y: f64, down: bool) {
+    let grabbed = GRABBED.load(SeqCst);
+    let now = clock();
+    let mut state = mouse();
+    match (state.finger.take(), down) {
+        (None, true) => {
+            let holds = (!grabbed).then_some(0);
+            state.finger = Some(Finger { since: now, from: (x, y), last: (x, y), wandered: false, holds });
+            drop(state);
+            if !grabbed {
+                moved(x, y);
+                button(0, true);
+            }
+        }
+        (Some(mut finger), true) => {
+            let step = (x - finger.last.0, y - finger.last.1);
+            finger.last = (x, y);
+            finger.wandered |= (x - finger.from.0).hypot(y - finger.from.1) > SLACK;
+            let cursor = state.cursor;
+            state.finger = Some(finger);
+            drop(state);
+            if grabbed {
+                moved(cursor.0 + step.0, cursor.1 + step.1);
+            } else {
+                moved(x, y);
+            }
+        }
+        (Some(finger), false) => {
+            drop(state);
+            if !grabbed {
+                moved(x, y);
+            }
+            match finger.holds {
+                Some(which) => button(which, false),
+                None if grabbed && !finger.wandered && now - finger.since < HOLD => {
+                    button(1, true);
+                    button(1, false);
+                }
+                None => {}
+            }
+        }
+        (None, false) => {}
+    }
+}
+
+/// Starts the left button once a finger has rested long enough.
+fn resting() {
+    if !GRABBED.load(SeqCst) {
+        return;
+    }
+    let now = clock();
+    let mut state = mouse();
+    let Some(finger) = state.finger.as_mut() else { return };
+    if finger.holds.is_none() && !finger.wandered && now - finger.since >= HOLD {
+        finger.holds = Some(0);
+        drop(state);
+        button(0, true);
+    }
+}
+
+fn deliver() {
+    for input in surface::take() {
+        match input {
+            Input::Touch { x, y, down } => touched(x, y, down),
+            Input::Key { key: code, down } => key(code, down),
+            Input::Scroll(amount) => scroll(amount),
         }
     }
-    if PRESSED.swap(down, SeqCst) != down {
-        let callback = ON_BUTTON.load(SeqCst);
-        if callback != 0 {
-            // SAFETY: LWJGL registered this as a mouse button callback
-            let callback: Button = unsafe { std::mem::transmute(callback) };
-            // SAFETY: as above
-            unsafe { callback(WINDOW, 0, c_int::from(down), 0) };
-        }
-    }
+    resting();
 }
 
 #[no_mangle]
@@ -509,16 +625,25 @@ pub extern "C" fn glfwWaitEventsTimeout(seconds: f64) {
 #[no_mangle]
 pub extern "C" fn glfwGetInputMode(_window: usize, mode: c_int) -> c_int {
     match mode {
-        // the cursor
-        0x33001 => CURSOR_MODE.load(SeqCst) as c_int,
+        // the cursor: disabled or normal
+        0x33001 if GRABBED.load(SeqCst) => 0x34003,
+        0x33001 => 0x34001,
         _ => 0,
     }
 }
 
 #[no_mangle]
 pub extern "C" fn glfwSetInputMode(_window: usize, mode: c_int, value: c_int) {
-    if mode == 0x33001 {
-        CURSOR_MODE.store(value as usize, SeqCst);
+    if mode != 0x33001 {
+        return;
+    }
+    let grab = value == 0x34003;
+    if GRABBED.swap(grab, SeqCst) != grab {
+        // a finger that was down across the change lets go of what it held
+        let held = mouse().finger.take().and_then(|f| f.holds);
+        if let Some(which) = held {
+            button(which, false);
+        }
     }
 }
 
@@ -528,15 +653,27 @@ pub extern "C" fn glfwGetKeyScancode(key: c_int) -> c_int {
 }
 
 #[no_mangle]
-pub extern "C" fn glfwGetMouseButton(_window: usize, button: c_int) -> c_int {
-    c_int::from(button == 0 && PRESSED.load(SeqCst))
+pub extern "C" fn glfwGetKey(_window: usize, code: c_int) -> c_int {
+    let state = usize::try_from(code).ok().and_then(|i| KEYS.get(i));
+    c_int::from(state.is_some_and(|s| s.load(SeqCst)))
+}
+
+#[no_mangle]
+pub extern "C" fn glfwGetMouseButton(_window: usize, which: c_int) -> c_int {
+    let state = usize::try_from(which).ok().and_then(|i| mouse().buttons.get(i).copied());
+    c_int::from(state == Some(true))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn glfwGetCursorPos(_window: usize, x: *mut f64, y: *mut f64) {
-    let spot = CURSOR.load(SeqCst);
-    put(x, f64::from((spot >> 32) as i32));
-    put(y, f64::from(spot as i32));
+    let cursor = mouse().cursor;
+    put(x, cursor.0);
+    put(y, cursor.1);
+}
+
+#[no_mangle]
+pub extern "C" fn glfwSetCursorPos(_window: usize, x: f64, y: f64) {
+    mouse().cursor = (x, y);
 }
 
 #[no_mangle]

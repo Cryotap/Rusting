@@ -453,6 +453,54 @@ pub fn start(install: &Install, mc: &str, game: &Path, who: &Session) -> Result<
         .map_err(|e| format!("could not start Java: {e}"))
 }
 
+/// The one LWJGL release the phone app carries libraries for.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+const PHONE_LWJGL: &str = "3.3.3";
+
+/// Writes down how to start the game for the screen's process to do: its folder,
+/// then Java's arguments, each ended by a zero byte. It holds the sign-in, so the
+/// file is the app's alone and the reader removes it.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn hand_over(install: &Install, mc: &str, game: &Path, who: &Session, plan: &Path) -> Result<(), String> {
+    let wanted = format!("lwjgl-{PHONE_LWJGL}.jar");
+    if !install.classpath.iter().any(|jar| jar.file_name().is_some_and(|n| n == wanted.as_str())) {
+        return Err(format!("Minecraft {mc} is not on phones yet. Choose 1.21.1."));
+    }
+    // the app's native libraries sit beside the launcher
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let libraries = program.parent().ok_or("no app folder")?.display().to_string();
+    let home = crate::profile::home()?;
+    let mut args = command_line(install, mc, game, who)?;
+    let main = args.iter().position(|a| a == string(&install.fabric, "mainClass").unwrap_or("")).ok_or("no main class")?;
+    // after the game's own Java arguments, so these win
+    args.splice(main..main, phone_arguments(&libraries, &home.display().to_string(), installed_memory()));
+    std::fs::create_dir_all(game.join("logs")).map_err(|e| e.to_string())?;
+    let mut text = format!("{}\0", game.display());
+    for a in args {
+        text.push_str(&a);
+        text.push('\0');
+    }
+    std::fs::write(plan, text).map_err(|e| e.to_string())
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn phone_arguments(libraries: &str, home: &str, installed: Option<u64>) -> Vec<String> {
+    // a phone shares its memory with Android and the graphics
+    let memory = installed.map_or(1536, |total| (total / 3).clamp(1024, 2048));
+    vec![
+        format!("-Xmx{memory}M"),
+        "-Djava.awt.headless=true".into(),
+        format!("-Duser.home={home}"),
+        "--enable-native-access=ALL-UNNAMED".into(),
+        "--sun-misc-unsafe-memory-access=allow".into(),
+        format!("-Dorg.lwjgl.librarypath={libraries}"),
+        format!("-Dorg.lwjgl.glfw.libname={libraries}/librusting_phone.so"),
+        format!("-Dorg.lwjgl.opengl.libname={libraries}/libmobileglues.so"),
+        "-Dorg.lwjgl.system.allocator=system".into(),
+        format!("-Djna.boot.library.path={libraries}"),
+    ]
+}
+
 /// The game starts with one background worker fewer than there are cores, and
 /// Java holds back too. This lets both use them all.
 fn thread_arguments(cores: usize) -> [String; 2] {

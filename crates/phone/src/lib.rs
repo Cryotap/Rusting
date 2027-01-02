@@ -12,6 +12,7 @@ mod surface;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use surface::Input;
 
 extern "C" {
     fn dlopen(file: *const c_char, mode: c_int) -> *mut c_void;
@@ -29,13 +30,30 @@ pub extern "system" fn Java_dev_rusting_app_GameActivity_show(env: *mut c_void, 
     surface::attach(env, surface);
 }
 
-/// `GameActivity.touch`.
+/// `GameActivity.touch`: the finger on the game.
 #[no_mangle]
 pub extern "system" fn Java_dev_rusting_app_GameActivity_touch(
     _env: *mut c_void, _this: *mut c_void, x: c_int, y: c_int, down: u8,
 ) {
-    let spot = if down == 0 { -1 } else { i64::from(x.max(0)) << 32 | i64::from(y.max(0)) };
-    surface::TOUCH.store(spot, Ordering::Relaxed);
+    surface::push(Input::Touch { x: x.into(), y: y.into(), down: down != 0 });
+}
+
+/// `GameActivity.key`: a button over the game.
+#[no_mangle]
+pub extern "system" fn Java_dev_rusting_app_GameActivity_key(_env: *mut c_void, _this: *mut c_void, key: c_int, down: u8) {
+    surface::push(Input::Key { key, down: down != 0 });
+}
+
+/// `GameActivity.scroll`: the next or last item in the hotbar.
+#[no_mangle]
+pub extern "system" fn Java_dev_rusting_app_GameActivity_scroll(_env: *mut c_void, _this: *mut c_void, notches: c_int) {
+    surface::push(Input::Scroll(notches.into()));
+}
+
+/// `GameActivity.state`: bit 1 once the game has drawn, bit 2 while in a world.
+#[no_mangle]
+pub extern "system" fn Java_dev_rusting_app_GameActivity_state(_env: *mut c_void, _this: *mut c_void) -> c_int {
+    c_int::from(surface::SHOWN.load(Ordering::SeqCst)) | c_int::from(surface::GRABBED.load(Ordering::SeqCst)) << 1
 }
 
 /// `GameActivity.run`: becomes Java, and only returns if that fails. The paths
@@ -50,7 +68,15 @@ pub extern "system" fn Java_dev_rusting_app_GameActivity_run(_env: *mut c_void, 
 fn start() -> Result<(), String> {
     let var = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
     let home = PathBuf::from(var("RUSTING_GAME_HOME")?);
-    let (jar, own) = (var("RUSTING_GAME_JAR")?, var("RUSTING_GAME_LIBRARY")?);
+    // what the launcher wants run: the game's folder, then Java's arguments,
+    // each ended by a zero byte. It holds the sign-in, so it is read once.
+    let plan = PathBuf::from(var("RUSTING_GAME_LAUNCH")?);
+    let written = std::fs::read_to_string(&plan).map_err(|e| format!("nothing to start: {e}"))?;
+    std::fs::remove_file(&plan).map_err(|e| e.to_string())?;
+    let mut parts = written.split_terminator('\0');
+    let folder = parts.next().ok_or("nothing to start")?;
+    std::env::set_current_dir(folder).map_err(|e| format!("cannot enter {folder}: {e}"))?;
+    let arguments: Vec<&str> = parts.collect();
     // with this unset, Java does not try to start itself a second time
     // SAFETY: a C string, and no other thread of ours is reading the environment
     unsafe { unsetenv(c"LD_LIBRARY_PATH".as_ptr()) };
@@ -61,24 +87,12 @@ fn start() -> Result<(), String> {
             eprintln!("could not preload {name}");
         }
     }
-    let tmp = format!("-Djava.io.tmpdir={}", var("TMPDIR")?);
+    let own = var("RUSTING_GAME_LIBRARY")?;
     // the app's own libraries sit together
     let libraries = own.rsplit_once('/').map_or(".", |(folder, _)| folder);
-    let renderer = format!("{libraries}/libmobileglues.so");
-    std::env::set_var("RUSTING_GAME_GL", &renderer);
-    java::run(&home, &[
-        "-Xmx256m",
-        "-XX:+UseSerialGC",
-        "--enable-native-access=ALL-UNNAMED",
-        &tmp,
-        &format!("-Dorg.lwjgl.librarypath={libraries}"),
-        &format!("-Dorg.lwjgl.glfw.libname={own}"),
-        &format!("-Dorg.lwjgl.opengl.libname={renderer}"),
-        "-Dorg.lwjgl.system.allocator=system",
-        "-Dorg.lwjgl.util.Debug=true",
-        "-cp",
-        &jar,
-        "dev.rusting.screen.Screen",
-    ])
-    .map(drop)
+    std::env::set_var("RUSTING_GAME_GL", format!("{libraries}/libmobileglues.so"));
+    match java::run(&home, &arguments)? {
+        0 => Ok(()),
+        code => Err(format!("Java ended with {code}")),
+    }
 }

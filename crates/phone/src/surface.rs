@@ -1,7 +1,8 @@
-//! The surface Android gives the app, and where a finger is on it.
+//! The surface Android gives the app, and what the player does on it.
 
 use std::ffi::{c_int, c_void};
-use std::sync::atomic::{AtomicI64, AtomicPtr, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::SeqCst};
+use std::sync::Mutex;
 
 type Handle = *mut c_void;
 
@@ -13,8 +14,38 @@ extern "C" {
 }
 
 static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-/// Where a finger is, as `x << 32 | y`, or -1.
-pub static TOUCH: AtomicI64 = AtomicI64::new(-1);
+/// Something the player did, kept until the game next asks. A queue, so that a
+/// tap shorter than one slow frame is not lost.
+pub enum Input {
+    /// The finger on the game itself: down or still moving, or lifted.
+    Touch { x: f64, y: f64, down: bool },
+    /// One of the buttons drawn over the game, by GLFW's key number.
+    Key { key: c_int, down: bool },
+    /// One notch of the mouse wheel.
+    Scroll(f64),
+}
+
+static INPUT: Mutex<Vec<Input>> = Mutex::new(Vec::new());
+/// Whether the game has taken the pointer, which means a world is being played.
+pub static GRABBED: AtomicBool = AtomicBool::new(false);
+/// Whether anything has been drawn yet.
+pub static SHOWN: AtomicBool = AtomicBool::new(false);
+
+fn queue() -> std::sync::MutexGuard<'static, Vec<Input>> {
+    INPUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub fn push(input: Input) {
+    let mut waiting = queue();
+    // nothing is reading while the game loads
+    if waiting.len() < 512 {
+        waiting.push(input);
+    }
+}
+
+pub fn take() -> Vec<Input> {
+    std::mem::take(&mut *queue())
+}
 
 pub fn attach(env: Handle, surface: Handle) {
     // SAFETY: Android passed us a live environment and Surface

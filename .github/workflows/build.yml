@@ -129,15 +129,10 @@ jobs:
             unzip -q -o "$zip" '*.so' -d android/app/src/main/jniLibs/arm64-v8a
             unzip -q -o "$zip" -x '*.so' -d android/app/src/main/assets/licences
           done
-          # the Java half of the same libraries, and the test that uses them
-          mkdir -p android/app/src/main/assets/game screen
-          for part in lwjgl lwjgl-glfw lwjgl-opengl; do
-            curl -fsSL --retry 5 -o "android/app/src/main/assets/game/$part.jar" \
-              "https://repo1.maven.org/maven2/org/lwjgl/$part/3.3.3/$part-3.3.3.jar"
-          done
-          (cd android/app/src/main/assets/game && sha256sum -c "$GITHUB_WORKSPACE/android/jars.sha256")
-          javac --release 17 -cp 'android/app/src/main/assets/game/*' -d screen android/screen/Screen.java
-          jar --create --file android/app/src/main/assets/game/screen.jar -C screen .
+          # the library Java's system-information code calls into, from its authors
+          curl -fsSL --retry 5 -o "$natives/jna.aar" https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.aar
+          (cd "$natives" && sha256sum -c "$GITHUB_WORKSPACE/android/jna.sha256")
+          unzip -q -o -j "$natives/jna.aar" jni/arm64-v8a/libjnidispatch.so -d android/app/src/main/jniLibs/arm64-v8a
           gradle -p android --no-daemon :app:assembleRelease
           cp android/app/build/outputs/apk/release/app-release.apk staging/Rusting-android.apk
       - name: Stage release files

@@ -125,10 +125,11 @@ class MainActivity : Activity() {
         playing = false
         val log = File(filesDir, GameActivity.LOG)
         val said = if (log.isFile) log.readText() else ""
-        if ("first frame" in said) return
+        // Minecraft says this on the way out of a normal quit
+        if ("Stopping!" in said) return
         AlertDialog.Builder(this)
-            .setTitle("The game screen did not draw")
-            .setMessage(said.takeLast(1500).ifBlank { "It closed without saying why." })
+            .setTitle("Minecraft stopped")
+            .setMessage(said.takeLast(2500).ifBlank { "It closed without saying why." })
             .setPositiveButton(android.R.string.ok, null)
             .show()
     }
