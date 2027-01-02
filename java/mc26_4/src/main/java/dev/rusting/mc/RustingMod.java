@@ -77,6 +77,7 @@ public final class RustingMod implements ClientModInitializer {
         Gamepad.register(client);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             Borderless.tick(mc, client.borderless());
+            Phone.tick(mc);
             client.identify(mc.getUser().getProfileId());
             client.checkAccount(mc.isDemo(), serverId -> mc.services().sessionService().joinServer(
                     mc.getUser().getProfileId(), mc.getUser().getAccessToken(), serverId));

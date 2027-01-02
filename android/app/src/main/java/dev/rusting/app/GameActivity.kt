@@ -2,6 +2,7 @@ package dev.rusting.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -45,8 +46,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private external fun show(surface: Surface)
     private external fun touch(x: Int, y: Int, down: Boolean)
     private external fun key(key: Int, down: Boolean)
-    private external fun mouse(button: Int, down: Boolean)
-    private external fun scroll(notches: Int)
     private external fun typed(code: Int)
     private external fun state(): Int
     private external fun run()
@@ -180,7 +179,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         typing.visibility = View.GONE
     }
 
-    /** One of the buttons drawn over a world. [code] is a key, or [USE]. */
+    /** One of the round buttons drawn over a world, and the key it holds. */
     private class Press(val view: View, val code: Int)
 
     /** What one finger is doing, decided by where it came down. */
@@ -193,11 +192,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val buttons = ArrayList<Press>()
     private val fingers = HashMap<Int, Finger>()
     private var held = emptySet<Int>()
+    private lateinit var stick: View
+    private lateinit var knob: View
+    private var guiScale = 0
 
     /**
      * The whole screen as one touch area. Android gives a finger to the view it
-     * lands on for good, so separate buttons could neither be slid between nor
-     * used while another finger looks around.
+     * lands on for good, so separate buttons could not be used while another
+     * finger looks around.
      */
     @SuppressLint("ClickableViewAccessibility")
     private fun pad(): View {
@@ -237,19 +239,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private fun down(id: Int, x: Float, y: Float) {
         if (controls.visibility == View.VISIBLE) {
-            val unit = unit()
+            val slot = hotbarSlot(x, y)
+            if (slot >= 0) {
+                // the number keys, 1 to 9
+                tap(49 + slot)
+                return
+            }
             val button = buttons.firstOrNull {
                 x >= it.view.left && x < it.view.right && y >= it.view.top && y < it.view.bottom
             }
-            // the arrows and the gaps between them are one pad
-            val edge = unit / 3
-            val bottom = controls.height - edge
-            if (x < edge + unit * 13 / 4 && y > bottom - unit * 13 / 4) {
-                fingers[id] = Finger.Walk(x, y)
+            if (button != null) {
+                fingers[id] = Finger.Button(button.code)
                 return
             }
-            if (button != null) {
-                if (button.code == ITEM) scroll(-1) else fingers[id] = Finger.Button(button.code)
+            // a little beyond the joystick's edge still counts
+            val reach = stick.width * 0.65f
+            if (kotlin.math.hypot(x - centreX(), y - centreY()) < reach && fingers.values.none { it is Finger.Walk }) {
+                fingers[id] = Finger.Walk(x, y)
                 return
             }
         }
@@ -259,13 +265,30 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    /** Which way a finger on the arrows is pointing: one key, or two at a corner. */
+    /** Which of the nine hotbar slots is under the finger, or -1. */
+    private fun hotbarSlot(x: Float, y: Float): Int {
+        // the game's own automatic scale, until the mod says which is in use
+        var scale = guiScale
+        if (scale == 0) {
+            scale = 1
+            while (controls.width / (scale + 1) >= 320 && controls.height / (scale + 1) >= 240) scale++
+        }
+        // the hotbar is 182 by 22, centred at the bottom, with slots 20 apart
+        val across = x - (controls.width - 182 * scale) / 2f
+        if (y < controls.height - 22 * scale || across < 0 || across >= 182 * scale) return -1
+        return ((across / scale - 1) / 20).toInt().coerceIn(0, 8)
+    }
+
+    private fun centreX() = (stick.left + stick.right) / 2f
+
+    private fun centreY() = (stick.top + stick.bottom) / 2f
+
+    /** Which way the joystick is pushed: one key, or two on a diagonal. */
     private fun walking(finger: Finger.Walk): List<Int> {
-        val unit = unit()
-        val across = finger.x - (unit / 3 + unit * 3 / 2)
-        val along = finger.y - (controls.height - unit / 3 - unit * 3 / 2)
+        val across = finger.x - centreX()
+        val along = finger.y - centreY()
         val far = kotlin.math.hypot(across, along)
-        if (far < unit / 4) return emptyList()
+        if (far < stick.width * 0.12f) return emptyList()
         // sin 22.5 degrees, which makes all eight ways as wide as each other
         val part = far * 0.383f
         return listOfNotNull(
@@ -274,18 +297,30 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         )
     }
 
-    /** Presses and releases whatever has changed since the last touch. */
+    /** Presses and releases whatever has changed, and moves the joystick. */
     private fun press() {
         val now = HashSet<Int>()
+        var tiltX = 0f
+        var tiltY = 0f
         for (finger in fingers.values) {
             when (finger) {
-                is Finger.Walk -> now.addAll(walking(finger))
+                is Finger.Walk -> {
+                    now.addAll(walking(finger))
+                    tiltX = finger.x - centreX()
+                    tiltY = finger.y - centreY()
+                }
                 is Finger.Button -> now.add(finger.code)
                 Finger.Look -> {}
             }
         }
-        for (code in held - now) if (code == USE) mouse(1, false) else key(code, false)
-        for (code in now - held) if (code == USE) mouse(1, true) else key(code, true)
+        // the knob follows the finger, no further than the rim
+        val rim = (stick.width - knob.width) / 2f
+        val far = kotlin.math.hypot(tiltX, tiltY)
+        val keep = if (far > rim && far > 0) rim / far else 1f
+        knob.translationX = tiltX * keep
+        knob.translationY = tiltY * keep
+        for (code in held - now) key(code, false)
+        for (code in now - held) key(code, true)
         held = now
     }
 
@@ -295,31 +330,44 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         press()
     }
 
-    /** The buttons for a world: walking on the left, the rest on the right. */
+    private fun circle(colour: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(colour)
+        setStroke((resources.displayMetrics.density * 1.5f).toInt(), 0x88ffffff.toInt())
+    }
+
+    /** The controls for a world: a joystick on the left, A, B and Y on the right. */
     private fun controls(): View {
         val unit = unit()
         val layer = FrameLayout(this)
 
-        fun button(words: String, side: Int, across: Int, up: Int, code: Int) {
-            val view = label(words, if (words.length > 5) 10f else 18f)
+        val size = unit * 5 / 2
+        knob = View(this).apply { background = circle(0x99ffffff.toInt()) }
+        stick = FrameLayout(this).apply {
+            background = circle(0x55000000)
+            addView(knob, FrameLayout.LayoutParams(unit, unit, Gravity.CENTER))
+        }
+        layer.addView(stick, FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = unit / 2
+            bottomMargin = unit / 2
+        })
+
+        val round = unit * 4 / 5
+        // placed as on a game pad: margins from the bottom right corner
+        fun button(words: String, right: Int, bottom: Int, code: Int) {
+            val view = label(words, 18f)
+            view.background = circle(0x77000000)
             buttons.add(Press(view, code))
-            layer.addView(view, FrameLayout.LayoutParams(unit - 6, unit - 6, Gravity.BOTTOM or side).apply {
-                val edge = unit / 3 + across * unit
-                if (side == Gravity.START) leftMargin = edge else rightMargin = edge
-                bottomMargin = unit / 3 + up * unit
+            layer.addView(view, FrameLayout.LayoutParams(round, round, Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = right
+                bottomMargin = bottom
             })
         }
 
-        button("▲", Gravity.START, 1, 2, W)
-        button("◀", Gravity.START, 0, 1, A)
-        button("▼", Gravity.START, 1, 0, S)
-        button("▶", Gravity.START, 2, 1, D)
         // GLFW's numbers for space, left shift and E
-        button("Jump", Gravity.END, 0, 1, 32)
-        button("Sneak", Gravity.END, 1, 0, 340)
-        button("Use", Gravity.END, 1, 1, USE)
-        button("Inventory", Gravity.END, 0, 2, 69)
-        button("Item", Gravity.END, 1, 2, ITEM)
+        button("A", unit * 3 / 2, unit / 2, 32)
+        button("B", unit / 2, unit * 3 / 2, 340)
+        button("Y", unit * 3 / 2, unit * 5 / 2, 69)
         layer.visibility = View.GONE
         controls = layer
         return layer
@@ -329,6 +377,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val watch = object : Runnable {
         override fun run() {
             val now = state()
+            guiScale = now shr 8 and 0xff
             if (now and 1 != 0) note.visibility = View.GONE
             val drawn = now and 1 != 0
             val world = now and 2 != 0
@@ -399,9 +448,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         private const val A = 65
         private const val S = 83
         private const val D = 68
-        // not keys: the right mouse button held, and one step along the hotbar
-        private const val USE = -1
-        private const val ITEM = -2
         const val HOME = "home"
         const val LOG = "game.log"
     }

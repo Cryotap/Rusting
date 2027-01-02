@@ -1,7 +1,7 @@
 //! The surface Android gives the app, and what the player does on it.
 
 use std::ffi::{c_int, c_void};
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering::SeqCst};
 use std::sync::Mutex;
 
 type Handle = *mut c_void;
@@ -21,12 +21,8 @@ pub enum Input {
     Touch { x: f64, y: f64, down: bool },
     /// One of the buttons drawn over the game, by GLFW's key number.
     Key { key: c_int, down: bool },
-    /// A mouse button held by a button over the game.
-    Button { which: c_int, down: bool },
     /// A character from the keyboard.
     Char(u32),
-    /// One notch of the mouse wheel.
-    Scroll(f64),
 }
 
 static INPUT: Mutex<Vec<Input>> = Mutex::new(Vec::new());
@@ -35,6 +31,10 @@ pub static GRABBED: AtomicBool = AtomicBool::new(false);
 /// Whether the Rusting menu is up, and whether one of its boxes was tapped.
 pub static OWN_MENU: AtomicBool = AtomicBool::new(false);
 pub static KEYBOARD: AtomicBool = AtomicBool::new(false);
+/// Whether holding the screen should use what is held, not break.
+pub static USABLE: AtomicBool = AtomicBool::new(false);
+/// The game's interface scale, for the app to find the hotbar; 0 if not told.
+pub static SCALE: AtomicU8 = AtomicU8::new(0);
 /// Whether anything has been drawn yet.
 pub static SHOWN: AtomicBool = AtomicBool::new(false);
 

@@ -44,32 +44,22 @@ pub extern "system" fn Java_dev_rusting_app_GameActivity_key(_env: *mut c_void, 
     surface::push(Input::Key { key, down: down != 0 });
 }
 
-/// `GameActivity.mouse`: a button over the game that holds a mouse button.
-#[no_mangle]
-pub extern "system" fn Java_dev_rusting_app_GameActivity_mouse(_env: *mut c_void, _this: *mut c_void, button: c_int, down: u8) {
-    surface::push(Input::Button { which: button, down: down != 0 });
-}
-
 /// `GameActivity.typed`: a character from the keyboard.
 #[no_mangle]
 pub extern "system" fn Java_dev_rusting_app_GameActivity_typed(_env: *mut c_void, _this: *mut c_void, code: c_int) {
     surface::push(Input::Char(code as u32));
 }
 
-/// `GameActivity.scroll`: the next or last item in the hotbar.
-#[no_mangle]
-pub extern "system" fn Java_dev_rusting_app_GameActivity_scroll(_env: *mut c_void, _this: *mut c_void, notches: c_int) {
-    surface::push(Input::Scroll(notches.into()));
-}
-
 /// `GameActivity.state`: bit 1 once the game has drawn, 2 while in a world, 4 in
-/// the Rusting menu, and 8 once when that menu wants the keyboard.
+/// the Rusting menu, 8 once when that menu wants the keyboard, and from bit 8
+/// up the interface scale.
 #[no_mangle]
 pub extern "system" fn Java_dev_rusting_app_GameActivity_state(_env: *mut c_void, _this: *mut c_void) -> c_int {
     c_int::from(surface::SHOWN.load(Ordering::SeqCst))
         | c_int::from(surface::GRABBED.load(Ordering::SeqCst)) << 1
         | c_int::from(surface::OWN_MENU.load(Ordering::SeqCst)) << 2
         | c_int::from(surface::KEYBOARD.swap(false, Ordering::SeqCst)) << 3
+        | c_int::from(surface::SCALE.load(Ordering::SeqCst)) << 8
 }
 
 /// `GameActivity.run`: becomes Java, and only returns if that fails. The paths

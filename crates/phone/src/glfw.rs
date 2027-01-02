@@ -5,7 +5,7 @@
 //! Contexts and drawing go through the renderer library, which offers EGL and
 //! turns Minecraft's OpenGL into the phone's OpenGL ES.
 
-use crate::surface::{self, Input, GRABBED, KEYBOARD, OWN_MENU, SHOWN};
+use crate::surface::{self, Input, GRABBED, KEYBOARD, OWN_MENU, SCALE, SHOWN, USABLE};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -559,18 +559,9 @@ fn typed(code: u32) {
     }
 }
 
-fn scroll(amount: f64) {
-    let callback = ON_SCROLL.load(SeqCst);
-    if callback != 0 {
-        // SAFETY: LWJGL registered this as a scroll callback
-        let callback: unsafe extern "C" fn(usize, f64, f64) = unsafe { std::mem::transmute(callback) };
-        // SAFETY: as above
-        unsafe { callback(WINDOW, 0.0, amount) };
-    }
-}
-
 /// On a menu the finger is the mouse. In a world, dragging looks around, a tap
-/// is the right button and holding still is the left one.
+/// is the right button, and holding still is the left one, or the right one if
+/// what is held is something to use.
 fn touched(x: f64, y: f64, down: bool) {
     let grabbed = GRABBED.load(SeqCst);
     let now = clock();
@@ -625,9 +616,11 @@ fn resting() {
     let mut state = mouse();
     let Some(finger) = state.finger.as_mut() else { return };
     if finger.holds.is_none() && !finger.wandered && now - finger.since >= HOLD {
-        finger.holds = Some(0);
+        // food, a bow or a shield is used; anything else breaks and hits
+        let which = c_int::from(USABLE.load(SeqCst));
+        finger.holds = Some(which);
         drop(state);
-        button(0, true);
+        button(which, true);
     }
 }
 
@@ -670,6 +663,8 @@ pub extern "C" fn glfwSetWindowAttrib(_window: usize, attribute: c_int, value: c
     match attribute {
         0x5255_0001 => OWN_MENU.store(value != 0, SeqCst),
         0x5255_0002 => KEYBOARD.store(true, SeqCst),
+        0x5255_0003 => USABLE.store(value != 0, SeqCst),
+        0x5255_0004 => SCALE.store(value.clamp(0, 255) as u8, SeqCst),
         _ => {}
     }
 }
@@ -682,8 +677,6 @@ fn deliver() {
         match input {
             Input::Touch { x, y, down } => touched(x, y, down),
             Input::Key { key: code, down } => key(code, down),
-            Input::Scroll(amount) => scroll(amount),
-            Input::Button { which, down } => button(which, down),
             Input::Char(code) => typed(code),
         }
     }
