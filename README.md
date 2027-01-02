@@ -273,7 +273,8 @@ licence.
 
 ## Schematics
 
-Put `.litematic` or `.schem` files in the `schematics` folder of your game folder,
+Put `.litematic` or `.schem` files in the `schematics` folder of your game folder
+(on a phone, press **Add files** in the launcher's settings),
 then open the Rusting menu and press the grid button next to Friends. Pick a
 file, nudge it into place and turn on **View** to see what goes where: a see-through
 shape of each missing block, red where the wrong one is. **Build** places
@@ -319,7 +320,8 @@ Every download is checked against a SHA-256 built into the client. The translato
   Twitch Studio or PRISM is open, server codes and addresses in server messages
   and the sidebar are covered, your position is hidden, and friends are not named.
   Check your stream before relying on it: the F3 screen, screens where you type a
-  server address, and unusual code formats are not covered. Not on Android.
+  server address, and unusual code formats are not covered. On Android it needs Android 15 and
+  acts whenever the screen is being recorded or cast.
 
 ## Friends and messages
 

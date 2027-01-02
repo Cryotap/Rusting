@@ -527,6 +527,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         Os.setenv("RUSTING_GAME_LIBRARY", "${applicationInfo.nativeLibraryDir}/librusting_phone.so", true)
         Os.setenv("TMPDIR", cacheDir.path, true)
         Os.setenv("HOME", filesDir.path, true)
+        watchRecording()
         show(holder.surface, stretch)
         smooth(holder.surface)
         Thread(null, ::run, "java", 8L shl 20).start()
@@ -535,6 +536,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (started) show(holder.surface, stretch)
+    }
+
+    /**
+     * Leaves a mark for the Rust side while the screen is being recorded or
+     * cast, which Android can say from version 15.
+     */
+    private fun watchRecording() {
+        val mark = File(cacheDir, "recording")
+        mark.delete()
+        if (Build.VERSION.SDK_INT < 35) return
+        fun note(state: Int) {
+            if (state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE) mark.createNewFile() else mark.delete()
+        }
+        note(windowManager.addScreenRecordingCallback(mainExecutor) { note(it) })
     }
 
     /** Asks for the screen's fastest rate; phones otherwise hold many apps at 60. */

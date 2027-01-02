@@ -290,6 +290,7 @@
   for (const id of ["gpu", "threads"]) $(id).onchange = () => save(id, $(id).checked ? 1 : 0);
   $("language").onchange = () => save("language", $("language").value);
   $("open").onclick = () => call("POST", "folder");
+  if (/Android/.test(navigator.userAgent)) $("open").textContent = "Add files";
   $("purge").onclick = () => call("POST", "purge");
 
   function wardrobe(s) {

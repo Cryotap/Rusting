@@ -94,7 +94,14 @@ fn running() -> Vec<String> {
     names
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+// Android hides other apps, but the phone app marks when the screen is recorded.
+#[cfg(target_os = "android")]
+fn running() -> Vec<String> {
+    let recorded = std::env::temp_dir().join("recording").exists();
+    recorded.then(|| "obs".to_string()).into_iter().collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android", windows)))]
 fn running() -> Vec<String> {
     Vec::new()
 }
