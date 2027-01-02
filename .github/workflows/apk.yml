@@ -1,0 +1,47 @@
+name: apk
+on:
+  push:
+    branches: [probe]
+jobs:
+  android:
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-linux-android
+      - name: build the core with the NDK
+        run: |
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+          cargo build --release --locked -p rusting-core -p rusting-launcher -p rusting-phone --target aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: build the phone app around the launcher
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a staging
+          cp target/aarch64-linux-android/release/rusting android/app/src/main/jniLibs/arm64-v8a/librusting_launcher.so
+          # Java for Android is built against the NDK's C++ library
+          cp "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+          cp target/aarch64-linux-android/release/librusting_phone.so android/app/src/main/jniLibs/arm64-v8a/
+          # Minecraft's graphics libraries, built for phones by the lwjgl branch
+          natives="$RUNNER_TEMP/natives"
+          mkdir -p "$natives"
+          while read -r _ name; do
+            curl -fsSL --retry 5 -o "$natives/$name" "https://github.com/Cryotap/Rusting/releases/download/lwjgl-1/$name"
+          done < android/natives.sha256
+          (cd "$natives" && sha256sum -c "$GITHUB_WORKSPACE/android/natives.sha256")
+          mkdir -p android/app/src/main/assets/licences
+          for zip in "$natives"/*.zip; do
+            unzip -q -o "$zip" '*.so' -d android/app/src/main/jniLibs/arm64-v8a
+            unzip -q -o "$zip" -x '*.so' -d android/app/src/main/assets/licences
+          done
+          # the library Java's system-information code calls into, from its authors
+          curl -fsSL --retry 5 -o "$natives/jna.aar" https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.aar
+          (cd "$natives" && sha256sum -c "$GITHUB_WORKSPACE/android/jna.sha256")
+          unzip -q -o -j "$natives/jna.aar" jni/arm64-v8a/libjnidispatch.so -d android/app/src/main/jniLibs/arm64-v8a
+          gradle -p android --no-daemon :app:assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk staging/Rusting-android.apk
+
