@@ -2,6 +2,7 @@ package dev.rusting.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -43,7 +44,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val ticks = Handler(Looper.getMainLooper())
     private var ownMenu = false
 
-    private external fun show(surface: Surface)
+    private external fun show(surface: Surface, stretch: Float)
     private external fun touch(x: Int, y: Int, down: Boolean)
     private external fun key(key: Int, down: Boolean)
     private external fun typed(code: Int)
@@ -56,6 +57,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val screen = SurfaceView(this)
         screen.holder.addCallback(this)
+        screen.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> resolution(view.width, view.height, screen) }
         note = TextView(this).apply {
             text = "Starting Minecraft. The first time takes a few minutes."
             setTextColor(0xffffffff.toInt())
@@ -73,6 +75,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 topMargin = unit()
             })
         })
+    }
+
+    /**
+     * Draws fewer pixels than a dense screen has, which is most of the work a
+     * phone's graphics does. The interface scale drops by one step to match, so
+     * everything stays the size it was.
+     */
+    private fun resolution(width: Int, height: Int, screen: SurfaceView) {
+        if (width <= height || height == 0) return
+        val full = guiScale(width, height)
+        var step = full
+        while (step > 2 && height * step / full > 900) step--
+        stretch = full.toFloat() / step
+        screen.holder.setFixedSize(width * step / full, height * step / full)
+    }
+
+    /** The game's own automatic interface scale for a window of this size. */
+    private fun guiScale(width: Int, height: Int): Int {
+        var scale = 1
+        while (width / (scale + 1) >= 320 && height / (scale + 1) >= 240) scale++
+        return scale
     }
 
     private fun unit() = (56 * resources.displayMetrics.density).toInt()
@@ -195,6 +218,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var stick: View
     private lateinit var knob: View
     private var guiScale = 0
+    /** How many screen pixels each pixel the game draws is stretched over. */
+    private var stretch = 1f
 
     /**
      * The whole screen as one touch area. Android gives a finger to the view it
@@ -219,7 +244,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(id, event.getX(index), event.getY(index))
             MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
                 when (val finger = fingers[event.getPointerId(i)]) {
-                    is Finger.Look -> touch(event.getX(i).toInt(), event.getY(i).toInt(), true)
+                    is Finger.Look -> look(event.getX(i), event.getY(i), true)
                     is Finger.Walk -> {
                         finger.x = event.getX(i)
                         finger.y = event.getY(i)
@@ -229,12 +254,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
                 if (fingers.remove(id) is Finger.Look) {
-                    touch(event.getX(index).toInt(), event.getY(index).toInt(), false)
+                    look(event.getX(index), event.getY(index), false)
                 }
                 if (event.actionMasked != MotionEvent.ACTION_POINTER_UP) fingers.clear()
             }
         }
         press()
+    }
+
+    /** Passes a finger on in the game's own pixels. */
+    private fun look(x: Float, y: Float, down: Boolean) {
+        touch((x / stretch).toInt(), (y / stretch).toInt(), down)
     }
 
     private fun down(id: Int, x: Float, y: Float) {
@@ -261,21 +291,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         if (fingers.values.none { it is Finger.Look }) {
             fingers[id] = Finger.Look
-            touch(x.toInt(), y.toInt(), true)
+            look(x, y, true)
         }
     }
 
     /** Which of the nine hotbar slots is under the finger, or -1. */
     private fun hotbarSlot(x: Float, y: Float): Int {
-        // the game's own automatic scale, until the mod says which is in use
-        var scale = guiScale
-        if (scale == 0) {
-            scale = 1
-            while (controls.width / (scale + 1) >= 320 && controls.height / (scale + 1) >= 240) scale++
-        }
+        val width = (controls.width / stretch).toInt()
+        val height = (controls.height / stretch).toInt()
+        // the automatic scale, until the mod says which is in use
+        val scale = if (guiScale == 0) guiScale(width, height) else guiScale
         // the hotbar is 182 by 22, centred at the bottom, with slots 20 apart
-        val across = x - (controls.width - 182 * scale) / 2f
-        if (y < controls.height - 22 * scale || across < 0 || across >= 182 * scale) return -1
+        val across = x / stretch - (width - 182 * scale) / 2f
+        if (y / stretch < height - 22 * scale || across < 0 || across >= 182 * scale) return -1
         return ((across / scale - 1) / 20).toInt().coerceIn(0, 8)
     }
 
@@ -420,12 +448,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         Os.setenv("RUSTING_GAME_LIBRARY", "${applicationInfo.nativeLibraryDir}/librusting_phone.so", true)
         Os.setenv("TMPDIR", cacheDir.path, true)
         Os.setenv("HOME", filesDir.path, true)
-        show(holder.surface)
+        show(holder.surface, stretch)
+        smooth(holder.surface)
         Thread(null, ::run, "java", 8L shl 20).start()
         watch.run()
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (started) show(holder.surface, stretch)
+    }
+
+    /** Asks for the screen's fastest rate; phones otherwise hold many apps at 60. */
+    private fun smooth(surface: Surface) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            val screen = windowManager.defaultDisplay
+            val fastest = screen.supportedModes.maxOf { it.refreshRate }
+            surface.setFrameRate(fastest, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        }
+    }
 
     // Java cannot be stopped and started again in one process, so the process goes
     override fun surfaceDestroyed(holder: SurfaceHolder) {

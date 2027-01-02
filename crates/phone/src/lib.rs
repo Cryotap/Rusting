@@ -26,8 +26,8 @@ const LIBRARIES: [&str; 7] =
 
 /// `GameActivity.show`: the surface to draw on.
 #[no_mangle]
-pub extern "system" fn Java_dev_rusting_app_GameActivity_show(env: *mut c_void, _this: *mut c_void, surface: *mut c_void) {
-    surface::attach(env, surface);
+pub extern "system" fn Java_dev_rusting_app_GameActivity_show(env: *mut c_void, _this: *mut c_void, surface: *mut c_void, stretch: f32) {
+    surface::attach(env, surface, stretch);
 }
 
 /// `GameActivity.touch`: the finger on the game.

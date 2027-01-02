@@ -112,7 +112,9 @@ and starts Minecraft: Java draws through LWJGL, the Rust window and touch layer
 first. On menus you tap. In a world, one thumb walks with the joystick while the
 other drags to look. Tap to place, use or get into bed. Hold to break, or, with
 food, a bow, a shield or the like in hand, to use it. Tap a hotbar slot to pick
-it. A jumps, B sneaks and Y opens the inventory. Buttons along the top give
+it. A jumps, B sneaks and Y opens the inventory. For speed, dense screens are
+drawn with fewer pixels and stretched, the screen runs at its fastest rate, and
+a new phone install starts with lighter video settings. Buttons along the top give
 Esc, chat with the phone's keyboard, and the Rusting menu, which hides them;
 tap one of its text boxes to type. Leaving the app closes the game. The `runtime` branch builds that
 Java from OpenJDK's source, and the `lwjgl` branch builds LWJGL, FreeType,

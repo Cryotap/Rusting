@@ -1,7 +1,7 @@
 //! The surface Android gives the app, and what the player does on it.
 
 use std::ffi::{c_int, c_void};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::Mutex;
 
 type Handle = *mut c_void;
@@ -54,7 +54,19 @@ pub fn take() -> Vec<Input> {
     std::mem::take(&mut *queue())
 }
 
-pub fn attach(env: Handle, surface: Handle) {
+/// The surface changed size, so the game must be told again.
+pub static RESIZED: AtomicBool = AtomicBool::new(false);
+/// Screen pixels per game pixel, as the bits of an `f32`.
+static STRETCH: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+/// How much further the finger moved on the glass than in the game's pixels.
+pub fn stretch() -> f64 {
+    f32::from_bits(STRETCH.load(SeqCst)).into()
+}
+
+pub fn attach(env: Handle, surface: Handle, stretch: f32) {
+    STRETCH.store(stretch.clamp(1.0, 4.0).to_bits(), SeqCst);
+    RESIZED.store(true, SeqCst);
     // SAFETY: Android passed us a live environment and Surface
     let window = unsafe { ANativeWindow_fromSurface(env, surface) };
     WINDOW.store(window, SeqCst);

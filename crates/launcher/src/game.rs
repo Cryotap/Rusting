@@ -477,12 +477,27 @@ pub fn hand_over(install: &Install, mc: &str, game: &Path, who: &Session, plan: 
     let (home, temporary) = (home.display().to_string(), std::env::temp_dir().display().to_string());
     args.splice(main..main, phone_arguments(&libraries, &home, &temporary, installed_memory()));
     std::fs::create_dir_all(game.join("logs")).map_err(|e| e.to_string())?;
+    gentle_start(game)?;
     let mut text = format!("{}\0", game.display());
     for a in args {
         text.push_str(&a);
         text.push('\0');
     }
     std::fs::write(plan, text).map_err(|e| e.to_string())
+}
+
+/// Video settings a phone copes with, written only before the game has any of
+/// its own, so a player's choices are never touched.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn gentle_start(game: &Path) -> Result<(), String> {
+    let options = game.join("options.txt");
+    if options.exists() {
+        return Ok(());
+    }
+    // the first line says which release wrote the rest: 1.21.1
+    let text = "version:3955\nrenderDistance:8\nsimulationDistance:5\ngraphicsMode:0\n\
+                entityShadows:false\nbiomeBlendRadius:0\nrenderClouds:\"fast\"\n";
+    std::fs::write(options, text).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -500,6 +515,13 @@ fn phone_arguments(libraries: &str, home: &str, temporary: &str, installed: Opti
         format!("-Dorg.lwjgl.glfw.libname={libraries}/librusting_phone.so"),
         format!("-Dorg.lwjgl.opengl.libname={libraries}/libmobileglues.so"),
         "-Dorg.lwjgl.system.allocator=system".into(),
+        // smaller objects, so less memory and less time collecting it
+        "-XX:+IgnoreUnrecognizedVMOptions".into(),
+        "-XX:+UseCompactObjectHeaders".into(),
+        // short, even pauses matter more than the total on a phone
+        "-XX:+UseG1GC".into(),
+        "-XX:MaxGCPauseMillis=30".into(),
+        "-XX:+ParallelRefProcEnabled".into(),
         format!("-Djna.boot.library.path={libraries}"),
     ]
 }

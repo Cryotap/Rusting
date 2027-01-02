@@ -90,7 +90,7 @@ static UNTOLD: AtomicBool = AtomicBool::new(false);
 /// A finger held still this long in a world is the left button held down.
 const HOLD: f64 = 0.2;
 /// How far, in pixels, a finger may wander and still count as still.
-const SLACK: f64 = 40.0;
+const SLACK: f64 = 30.0;
 
 struct Finger {
     since: f64,
@@ -584,7 +584,9 @@ fn touched(x: f64, y: f64, down: bool) {
             state.finger = Some(finger);
             drop(state);
             if grabbed {
-                moved(cursor.0 + step.0, cursor.1 + step.1);
+                // as far as the finger really moved, however few pixels are drawn
+                let stretch = surface::stretch();
+                moved(cursor.0 + step.0 * stretch, cursor.1 + step.1 * stretch);
             } else {
                 moved(x, y);
             }
@@ -670,7 +672,7 @@ pub extern "C" fn glfwSetWindowAttrib(_window: usize, attribute: c_int, value: c
 }
 
 fn deliver() {
-    if UNTOLD.swap(false, SeqCst) {
+    if UNTOLD.swap(false, SeqCst) | surface::RESIZED.swap(false, SeqCst) {
         announce();
     }
     for input in surface::take() {
