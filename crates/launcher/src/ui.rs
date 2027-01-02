@@ -616,7 +616,12 @@ fn answer(app: &Arc<App>, r: &Request) -> (u16, &'static str, String) {
         }
         ("POST", "/api/folder") => {
             if let Ok(home) = profile::home() {
-                open_folder(&home.join(".rusting"));
+                // a phone's apps keep their folders to themselves, so files are brought in
+                if cfg!(target_os = "android") {
+                    println!("IMPORT {}", home.join(".rusting").join(mc).display());
+                } else {
+                    open_folder(&home.join(".rusting"));
+                }
             }
         }
         ("POST", "/api/quit") => {

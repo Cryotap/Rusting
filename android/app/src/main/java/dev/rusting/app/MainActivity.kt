@@ -23,6 +23,7 @@ class MainActivity : Activity() {
     private var signIn: WebView? = null
     private var launcher: Process? = null
     private val fetcher = Fetcher()
+    private val files = Import(this)
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -77,6 +78,7 @@ class MainActivity : Activity() {
                     "SIGNIN" -> runOnUiThread { showSignIn(url) }
                     "BROWSE" -> runOnUiThread { browse(Uri.parse(url)) }
                     "GAME" -> runOnUiThread { openGame(url) }
+                    "IMPORT" -> runOnUiThread { files.pick(url) }
                     // the launcher has already checked this file against the release
                     "INSTALL" -> runCatching { Installer.install(this, File(url)) }
                 }
@@ -84,6 +86,11 @@ class MainActivity : Activity() {
             // the close button ends the launcher, so the app goes with it
             runOnUiThread { if (!isDestroyed) finishAndRemoveTask() }
         }.start()
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        files.picked(request, data)
     }
 
     /** Microsoft's own page over the launcher; nothing of ours can see what is typed. */
