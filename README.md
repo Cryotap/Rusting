@@ -110,8 +110,8 @@ settings. Pressing Play downloads Java and the game (several hundred MB, once)
 and starts Minecraft: Java draws through LWJGL, the Rust window and touch layer
 (`crates/phone`) and the MobileGlues renderer. This is early, and for 1.21.1
 first. On menus you tap; in a world, drag to look, tap to use, hold to break,
-and walk with the buttons. Back opens the game's menu. There is no keyboard for
-chat yet, and leaving the app closes the game. The `runtime` branch builds that
+and walk with the buttons. Buttons along the top give Esc, chat with the
+phone's keyboard, and the Rusting menu. Leaving the app closes the game. The `runtime` branch builds that
 Java from OpenJDK's source, and the `lwjgl` branch builds LWJGL, FreeType,
 OpenAL Soft and MobileGlues.
 

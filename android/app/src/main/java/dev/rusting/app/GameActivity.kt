@@ -15,6 +15,13 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.EditText
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
+import android.text.TextWatcher
+import android.text.InputType
+import android.text.Editable
 import android.widget.TextView
 import java.io.File
 import java.io.FileOutputStream
@@ -27,12 +34,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
     private lateinit var note: TextView
     private lateinit var controls: View
+    private lateinit var typing: EditText
+    private lateinit var escape: View
+    private lateinit var keyboard: View
+    private lateinit var chat: View
+    private lateinit var menu: View
     private val ticks = Handler(Looper.getMainLooper())
 
     private external fun show(surface: Surface)
     private external fun touch(x: Int, y: Int, down: Boolean)
     private external fun key(key: Int, down: Boolean)
     private external fun scroll(notches: Int)
+    private external fun typed(code: Int)
     private external fun state(): Int
     private external fun run()
 
@@ -54,26 +67,129 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             gravity = Gravity.CENTER
         }
         controls = controls()
+        typing = typingBar()
         setContentView(FrameLayout(this).apply {
             addView(screen)
             addView(note)
             addView(controls)
+            addView(topButtons())
+            addView(typing, FrameLayout.LayoutParams(unit() * 7, unit(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = unit()
+            })
         })
+    }
+
+    private fun unit() = (56 * resources.displayMetrics.density).toInt()
+
+    private fun label(words: String, size: Float) = TextView(this).apply {
+        text = words
+        textSize = size
+        gravity = Gravity.CENTER
+        setTextColor(0xffffffff.toInt())
+        setBackgroundColor(0x77000000)
+    }
+
+    private fun tap(code: Int) {
+        key(code, true)
+        key(code, false)
+    }
+
+    /** Along the top: the game's menu, and what only sometimes makes sense. */
+    private fun topButtons(): View {
+        val row = LinearLayout(this)
+        fun button(words: String, press: () -> Unit): View {
+            val view = label(words, 14f)
+            view.setOnClickListener { press() }
+            row.addView(view, LinearLayout.LayoutParams(unit() * 3 / 2, unit() * 2 / 3).apply { marginEnd = 8 })
+            view.visibility = View.GONE
+            return view
+        }
+        escape = button("Esc") {
+            closeKeyboard()
+            tap(256)
+        }
+        // T opens chat, and right shift the Rusting menu
+        chat = button("Chat") {
+            tap(84)
+            openKeyboard()
+        }
+        menu = button("Rusting") { tap(344) }
+        keyboard = button("Keyboard") { if (typing.visibility == View.VISIBLE) closeKeyboard() else openKeyboard() }
+        return FrameLayout(this).apply {
+            addView(row, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            ).apply { topMargin = 8 })
+        }
+    }
+
+    /**
+     * Where the phone's keyboard types. It shows what has been typed, as the
+     * keyboard covers the game's own text box, and passes each change on.
+     */
+    private fun typingBar(): EditText {
+        // spaces in front, so that there is always something to delete
+        val padding = "        "
+        var resetting = false
+        val bar = EditText(this).apply {
+            setSingleLine()
+            setTextColor(0xffffffff.toInt())
+            setBackgroundColor(0xcc000000.toInt())
+            // no suggestions, so that letters arrive as they are pressed
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                EditorInfo.IME_FLAG_NO_FULLSCREEN
+            visibility = View.GONE
+        }
+        fun reset() {
+            resetting = true
+            bar.setText(padding)
+            bar.setSelection(padding.length)
+            resetting = false
+        }
+        reset()
+        bar.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+
+            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {
+                if (resetting || !started) return
+                repeat(before) { tap(259) }
+                text.subSequence(start, start + count).codePoints().forEach { typed(it) }
+            }
+
+            override fun afterTextChanged(text: Editable) {
+                if (!resetting && text.length < padding.length / 2) bar.post { reset() }
+            }
+        })
+        bar.setOnEditorActionListener { _, _, _ ->
+            tap(257)
+            closeKeyboard()
+            true
+        }
+        bar.tag = Runnable { reset() }
+        return bar
+    }
+
+    private fun openKeyboard() {
+        (typing.tag as Runnable).run()
+        typing.visibility = View.VISIBLE
+        typing.requestFocus()
+        typing.post { getSystemService(InputMethodManager::class.java).showSoftInput(typing, 0) }
+    }
+
+    private fun closeKeyboard() {
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(typing.windowToken, 0)
+        typing.visibility = View.GONE
     }
 
     /** The buttons for a world: walking on the left, the rest on the right. */
     private fun controls(): View {
-        val unit = (56 * resources.displayMetrics.density).toInt()
+        val unit = unit()
         val layer = FrameLayout(this)
 
-        fun button(label: String, side: Int, across: Int, up: Int, press: (Boolean) -> Unit) {
-            val view = TextView(this).apply {
-                text = label
-                textSize = 18f
-                gravity = Gravity.CENTER
-                setTextColor(0xffffffff.toInt())
-                setBackgroundColor(0x55000000)
-            }
+        fun button(words: String, side: Int, across: Int, up: Int, press: (Boolean) -> Unit) {
+            val view = label(words, if (words.length > 5) 10f else 18f)
             view.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> press(true)
@@ -95,7 +211,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         button("▶", Gravity.START, 2, 1) { key(68, it) }
         button("Jump", Gravity.END, 0, 1) { key(32, it) }
         button("Sneak", Gravity.END, 1, 0) { key(340, it) }
-        button("Bag", Gravity.END, 0, 2) { key(69, it) }
+        button("Inventory", Gravity.END, 0, 2) { key(69, it) }
         button("Item", Gravity.END, 1, 2) { if (it) scroll(-1) }
         layer.visibility = View.GONE
         return layer
@@ -106,7 +222,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         override fun run() {
             val now = state()
             if (now and 1 != 0) note.visibility = View.GONE
-            controls.visibility = if (now and 2 != 0) View.VISIBLE else View.GONE
+            val drawn = now and 1 != 0
+            val world = now and 2 != 0
+            controls.visibility = if (world) View.VISIBLE else View.GONE
+            escape.visibility = if (drawn) View.VISIBLE else View.GONE
+            chat.visibility = if (world) View.VISIBLE else View.GONE
+            menu.visibility = if (world) View.VISIBLE else View.GONE
+            keyboard.visibility = if (drawn && !world) View.VISIBLE else View.GONE
             ticks.postDelayed(this, 250)
         }
     }
@@ -115,8 +237,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     @Deprecated("the simplest way to catch Back on every Android version we support")
     override fun onBackPressed() {
         if (!started) return
-        key(256, true)
-        key(256, false)
+        tap(256)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -134,6 +255,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         Os.setenv("RUSTING_GAME_LAUNCH", File(filesDir, "game.launch").path, true)
         Os.setenv("RUSTING_GAME_LIBRARY", "${applicationInfo.nativeLibraryDir}/librusting_phone.so", true)
         Os.setenv("TMPDIR", cacheDir.path, true)
+        Os.setenv("HOME", filesDir.path, true)
         show(holder.surface)
         Thread(null, ::run, "java", 8L shl 20).start()
         watch.run()

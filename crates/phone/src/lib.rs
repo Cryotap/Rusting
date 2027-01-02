@@ -44,6 +44,12 @@ pub extern "system" fn Java_dev_rusting_app_GameActivity_key(_env: *mut c_void, 
     surface::push(Input::Key { key, down: down != 0 });
 }
 
+/// `GameActivity.typed`: a character from the keyboard.
+#[no_mangle]
+pub extern "system" fn Java_dev_rusting_app_GameActivity_typed(_env: *mut c_void, _this: *mut c_void, code: c_int) {
+    surface::push(Input::Char(code as u32));
+}
+
 /// `GameActivity.scroll`: the next or last item in the hotbar.
 #[no_mangle]
 pub extern "system" fn Java_dev_rusting_app_GameActivity_scroll(_env: *mut c_void, _this: *mut c_void, notches: c_int) {

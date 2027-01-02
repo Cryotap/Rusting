@@ -29,6 +29,7 @@
             android:name=".GameActivity"
             android:exported="false"
             android:process=":game"
+            android:windowSoftInputMode="adjustNothing"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
     </application>

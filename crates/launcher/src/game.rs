@@ -473,7 +473,9 @@ pub fn hand_over(install: &Install, mc: &str, game: &Path, who: &Session, plan: 
     let mut args = command_line(install, mc, game, who)?;
     let main = args.iter().position(|a| a == string(&install.fabric, "mainClass").unwrap_or("")).ok_or("no main class")?;
     // after the game's own Java arguments, so these win
-    args.splice(main..main, phone_arguments(&libraries, &home.display().to_string(), installed_memory()));
+    // a phone has no /tmp; the app's cache stands in for it
+    let (home, temporary) = (home.display().to_string(), std::env::temp_dir().display().to_string());
+    args.splice(main..main, phone_arguments(&libraries, &home, &temporary, installed_memory()));
     std::fs::create_dir_all(game.join("logs")).map_err(|e| e.to_string())?;
     let mut text = format!("{}\0", game.display());
     for a in args {
@@ -484,13 +486,14 @@ pub fn hand_over(install: &Install, mc: &str, game: &Path, who: &Session, plan: 
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn phone_arguments(libraries: &str, home: &str, installed: Option<u64>) -> Vec<String> {
+fn phone_arguments(libraries: &str, home: &str, temporary: &str, installed: Option<u64>) -> Vec<String> {
     // a phone shares its memory with Android and the graphics
     let memory = installed.map_or(1536, |total| (total / 3).clamp(1024, 2048));
     vec![
         format!("-Xmx{memory}M"),
         "-Djava.awt.headless=true".into(),
         format!("-Duser.home={home}"),
+        format!("-Djava.io.tmpdir={temporary}"),
         "--enable-native-access=ALL-UNNAMED".into(),
         "--sun-misc-unsafe-memory-access=allow".into(),
         format!("-Dorg.lwjgl.librarypath={libraries}"),

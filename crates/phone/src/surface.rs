@@ -21,6 +21,8 @@ pub enum Input {
     Touch { x: f64, y: f64, down: bool },
     /// One of the buttons drawn over the game, by GLFW's key number.
     Key { key: c_int, down: bool },
+    /// A character from the keyboard.
+    Char(u32),
     /// One notch of the mouse wheel.
     Scroll(f64),
 }

@@ -541,6 +541,24 @@ fn key(code: c_int, down: bool) {
     }
 }
 
+fn typed(code: u32) {
+    let callback = ON_CHAR.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a character callback
+        let callback: unsafe extern "C" fn(usize, u32) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, code) };
+    }
+    // the one Minecraft listens to
+    let callback = ON_CHAR_MODS.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a character-with-modifiers callback
+        let callback: unsafe extern "C" fn(usize, u32, c_int) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, code, 0) };
+    }
+}
+
 fn scroll(amount: f64) {
     let callback = ON_SCROLL.load(SeqCst);
     if callback != 0 {
@@ -655,6 +673,7 @@ fn deliver() {
             Input::Touch { x, y, down } => touched(x, y, down),
             Input::Key { key: code, down } => key(code, down),
             Input::Scroll(amount) => scroll(amount),
+            Input::Char(code) => typed(code),
         }
     }
     resting();
