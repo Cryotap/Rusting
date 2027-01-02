@@ -83,6 +83,9 @@ static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static USER_POINTER: AtomicUsize = AtomicUsize::new(0);
+/// The game asks for a window size of its own and believes it got it until told
+/// otherwise, which would put every tap in the wrong place.
+static UNTOLD: AtomicBool = AtomicBool::new(false);
 
 /// A finger held still this long in a world is the left button held down.
 const HOLD: f64 = 0.35;
@@ -138,10 +141,8 @@ macro_rules! callbacks {
 
 callbacks!(
     glfwSetWindowPosCallback => ON_MOVE,
-    glfwSetWindowSizeCallback => ON_SIZE,
     glfwSetWindowCloseCallback => ON_CLOSE,
     glfwSetWindowRefreshCallback => ON_REFRESH,
-    glfwSetWindowFocusCallback => ON_FOCUS,
     glfwSetWindowIconifyCallback => ON_ICONIFY,
     glfwSetWindowMaximizeCallback => ON_MAXIMIZE,
     glfwSetFramebufferSizeCallback => ON_FRAMEBUFFER,
@@ -154,6 +155,23 @@ callbacks!(
     glfwSetCursorEnterCallback => ON_ENTER,
     glfwSetScrollCallback => ON_SCROLL,
     glfwSetDropCallback => ON_DROP
+);
+
+// these two are news the game is owed as soon as it listens
+macro_rules! news {
+    ($($setter:ident => $slot:ident),*) => {$(
+        static $slot: AtomicUsize = AtomicUsize::new(0);
+        #[no_mangle]
+        pub extern "C" fn $setter(_window: usize, callback: usize) -> usize {
+            UNTOLD.store(true, SeqCst);
+            $slot.swap(callback, SeqCst)
+        }
+    )*};
+}
+
+news!(
+    glfwSetWindowSizeCallback => ON_SIZE,
+    glfwSetWindowFocusCallback => ON_FOCUS
 );
 
 macro_rules! global_callbacks {
@@ -187,9 +205,9 @@ nothing!(
     glfwInitHint, glfwInitAllocator, glfwSetMonitorUserPointer, glfwGetMonitorUserPointer, glfwSetGamma,
     glfwGetGammaRamp, glfwSetGammaRamp, glfwDefaultWindowHints, glfwWindowHint, glfwWindowHintString,
     glfwSetWindowTitle, glfwGetWindowTitle, glfwSetWindowIcon, glfwSetWindowPos, glfwSetWindowSizeLimits,
-    glfwSetWindowAspectRatio, glfwSetWindowSize, glfwSetWindowOpacity, glfwIconifyWindow, glfwRestoreWindow,
+    glfwSetWindowAspectRatio, glfwSetWindowOpacity, glfwIconifyWindow, glfwRestoreWindow,
     glfwMaximizeWindow, glfwShowWindow, glfwHideWindow, glfwFocusWindow, glfwRequestWindowAttention,
-    glfwGetWindowMonitor, glfwSetWindowMonitor, glfwSetWindowAttrib, glfwPostEmptyEvent,
+    glfwGetWindowMonitor, glfwSetWindowAttrib, glfwPostEmptyEvent,
     glfwRawMouseMotionSupported, glfwGetKeyName, glfwDestroyCursor,
     glfwSetCursor, glfwJoystickPresent, glfwGetJoystickName, glfwGetJoystickGUID, glfwSetJoystickUserPointer,
     glfwGetJoystickUserPointer, glfwJoystickIsGamepad, glfwUpdateGamepadMappings, glfwGetGamepadName,
@@ -595,7 +613,43 @@ fn resting() {
     }
 }
 
+/// Says how big the window really is, and that it is the one in front.
+fn announce() {
+    let (width, height) = surface::size();
+    for slot in [&ON_SIZE, &ON_FRAMEBUFFER] {
+        let callback = slot.load(SeqCst);
+        if callback != 0 {
+            // SAFETY: LWJGL registered this as a size callback
+            let callback: unsafe extern "C" fn(usize, c_int, c_int) = unsafe { std::mem::transmute(callback) };
+            // SAFETY: as above
+            unsafe { callback(WINDOW, width, height) };
+        }
+    }
+    let callback = ON_FOCUS.load(SeqCst);
+    if callback != 0 {
+        // SAFETY: LWJGL registered this as a focus callback
+        let callback: unsafe extern "C" fn(usize, c_int) = unsafe { std::mem::transmute(callback) };
+        // SAFETY: as above
+        unsafe { callback(WINDOW, 1) };
+    }
+}
+
+/// The game resizing or moving its window changes nothing here, but it must
+/// hear the real size again afterwards.
+#[no_mangle]
+pub extern "C" fn glfwSetWindowSize() {
+    UNTOLD.store(true, SeqCst);
+}
+
+#[no_mangle]
+pub extern "C" fn glfwSetWindowMonitor() {
+    UNTOLD.store(true, SeqCst);
+}
+
 fn deliver() {
+    if UNTOLD.swap(false, SeqCst) {
+        announce();
+    }
     for input in surface::take() {
         match input {
             Input::Touch { x, y, down } => touched(x, y, down),
