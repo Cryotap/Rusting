@@ -50,6 +50,15 @@ pub extern "system" fn Java_dev_rusting_app_GameActivity_typed(_env: *mut c_void
     surface::push(Input::Char(code as u32));
 }
 
+/// `GameActivity.pad`: the controller; negative buttons mean it has gone.
+#[no_mangle]
+pub extern "system" fn Java_dev_rusting_app_GameActivity_pad(
+    _env: *mut c_void, _this: *mut c_void, buttons: c_int, lx: f32, ly: f32, rx: f32, ry: f32, lt: f32, rt: f32,
+) {
+    let now = u16::try_from(buttons).ok().map(|buttons| surface::Pad { buttons, axes: [lx, ly, rx, ry, lt, rt] });
+    *surface::PAD.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = now;
+}
+
 /// `GameActivity.state`: bit 1 once the game has drawn, 2 while in a world, 4 in
 /// the Rusting menu, 8 once when that menu wants the keyboard, and from bit 8
 /// up the interface scale.

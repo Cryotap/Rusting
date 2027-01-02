@@ -293,7 +293,8 @@ zooms. Hold **Back**, point the right stick and let go for a wheel with the
 Rusting menu, view, chat and a calibrate option. In menus the left stick is the
 pointer, A and X are left and right click, and B closes. Speed, dead zone, invert
 and gyro aim appear under Tweaks once it is on. Gyro needs 26.3 or newer and a
-controller with a gyro. Controller support does not work on Android.
+controller with a gyro. On Android, pair the controller with the phone; gyro aim needs 26.3, which is
+not on phones yet.
 
 ## Launcher languages
 

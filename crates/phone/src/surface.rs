@@ -54,6 +54,20 @@ pub fn take() -> Vec<Input> {
     std::mem::take(&mut *queue())
 }
 
+/// A controller as it is now: GLFW's button numbers as bits, then its axes.
+#[derive(Clone, Copy)]
+pub struct Pad {
+    pub buttons: u16,
+    pub axes: [f32; 6],
+}
+
+/// None while no controller is connected.
+pub static PAD: Mutex<Option<Pad>> = Mutex::new(None);
+
+pub fn pad() -> Option<Pad> {
+    *PAD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The surface changed size, so the game must be told again.
 pub static RESIZED: AtomicBool = AtomicBool::new(false);
 /// Screen pixels per game pixel, as the bits of an `f32`.

@@ -209,9 +209,9 @@ nothing!(
     glfwMaximizeWindow, glfwShowWindow, glfwHideWindow, glfwFocusWindow, glfwRequestWindowAttention,
     glfwGetWindowMonitor, glfwPostEmptyEvent,
     glfwRawMouseMotionSupported, glfwGetKeyName, glfwDestroyCursor,
-    glfwSetCursor, glfwJoystickPresent, glfwGetJoystickName, glfwGetJoystickGUID, glfwSetJoystickUserPointer,
-    glfwGetJoystickUserPointer, glfwJoystickIsGamepad, glfwUpdateGamepadMappings, glfwGetGamepadName,
-    glfwGetGamepadState, glfwSetClipboardString, glfwExtensionSupported, glfwTerminate, glfwDestroyWindow
+    glfwSetCursor, glfwGetJoystickName, glfwGetJoystickGUID, glfwSetJoystickUserPointer,
+    glfwGetJoystickUserPointer, glfwUpdateGamepadMappings, glfwGetGamepadName,
+    glfwSetClipboardString, glfwExtensionSupported, glfwTerminate, glfwDestroyWindow
 );
 
 #[no_mangle]
@@ -683,6 +683,10 @@ fn deliver() {
         }
     }
     resting();
+    if WARPED.swap(false, SeqCst) && !GRABBED.load(SeqCst) {
+        let (x, y) = mouse().cursor;
+        moved(x, y);
+    }
 }
 
 #[no_mangle]
@@ -753,6 +757,36 @@ pub unsafe extern "C" fn glfwGetCursorPos(_window: usize, x: *mut f64, y: *mut f
 #[no_mangle]
 pub extern "C" fn glfwSetCursorPos(_window: usize, x: f64, y: f64) {
     mouse().cursor = (x, y);
+    // a controller moves the pointer this way, and the game only hears callbacks
+    WARPED.store(true, SeqCst);
+}
+
+static WARPED: AtomicBool = AtomicBool::new(false);
+
+/// GLFW's `GLFWgamepadstate`.
+#[repr(C)]
+pub struct GamepadState {
+    buttons: [u8; 15],
+    axes: [f32; 6],
+}
+
+#[no_mangle]
+pub extern "C" fn glfwJoystickPresent(stick: c_int) -> c_int {
+    c_int::from(stick == 0 && surface::pad().is_some())
+}
+
+#[no_mangle]
+pub extern "C" fn glfwJoystickIsGamepad(stick: c_int) -> c_int {
+    glfwJoystickPresent(stick)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn glfwGetGamepadState(stick: c_int, state: *mut GamepadState) -> c_int {
+    let Some(pad) = surface::pad().filter(|_| stick == 0 && !state.is_null()) else { return 0 };
+    let buttons = std::array::from_fn(|i| u8::from(pad.buttons & 1 << i != 0));
+    // SAFETY: the caller's structure, checked for null above
+    unsafe { state.write(GamepadState { buttons, axes: pad.axes }) };
+    1
 }
 
 #[no_mangle]

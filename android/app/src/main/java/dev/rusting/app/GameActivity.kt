@@ -10,6 +10,8 @@ import android.os.Looper
 import android.os.Process
 import android.system.Os
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -49,6 +51,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private external fun key(key: Int, down: Boolean)
     private external fun typed(code: Int)
     private external fun state(): Int
+    private external fun pad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, lt: Float, rt: Float)
     private external fun run()
 
     @SuppressLint("ClickableViewAccessibility")
@@ -218,6 +221,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var stick: View
     private lateinit var knob: View
     private var guiScale = 0
+    private val controller = Controller()
     /** How many screen pixels each pixel the game draws is stretched over. */
     private var stretch = 1f
 
@@ -401,11 +405,86 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         return layer
     }
 
+    /** A game pad, gathered from Android's events into the shape GLFW reports. */
+    private inner class Controller {
+        private var keys = 0
+        private var hat = 0
+        private val sticks = FloatArray(4)
+        private val triggers = floatArrayOf(-1f, -1f)
+        private val squeezed = BooleanArray(2)
+        private var connected = false
+
+        fun key(event: KeyEvent): Boolean {
+            if (!event.isFromSource(InputDevice.SOURCE_GAMEPAD) && !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+                return false
+            }
+            val down = event.action == KeyEvent.ACTION_DOWN
+            // some pads report their triggers only as buttons
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 || event.keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
+                squeezed[if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L2) 0 else 1] = down
+            } else {
+                val bit = BUTTONS[event.keyCode] ?: return false
+                keys = if (down) keys or (1 shl bit) else keys and (1 shl bit).inv()
+            }
+            send()
+            return true
+        }
+
+        fun motion(event: MotionEvent): Boolean {
+            if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.action != MotionEvent.ACTION_MOVE) return false
+            sticks[0] = event.getAxisValue(MotionEvent.AXIS_X)
+            sticks[1] = event.getAxisValue(MotionEvent.AXIS_Y)
+            sticks[2] = event.getAxisValue(MotionEvent.AXIS_Z)
+            sticks[3] = event.getAxisValue(MotionEvent.AXIS_RZ)
+            // from 0..1 to GLFW's -1..1; the names differ between pads
+            triggers[0] = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE)) * 2 - 1
+            triggers[1] = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS)) * 2 - 1
+            // the d-pad: up, right, down, left from bit 11
+            val across = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val along = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            hat = (if (along < -0.5f) 1 shl 11 else 0) or (if (across > 0.5f) 1 shl 12 else 0) or
+                (if (along > 0.5f) 1 shl 13 else 0) or (if (across < -0.5f) 1 shl 14 else 0)
+            send()
+            return true
+        }
+
+        private fun send() {
+            if (!started) return
+            connected = true
+            pad(
+                keys or hat, sticks[0], sticks[1], sticks[2], sticks[3],
+                if (squeezed[0]) 1f else triggers[0], if (squeezed[1]) 1f else triggers[1],
+            )
+        }
+
+        /** Forgets a pad that has been switched off, with whatever it was holding. */
+        fun check() {
+            if (!connected || InputDevice.getDeviceIds().any {
+                    InputDevice.getDevice(it)?.supportsSource(InputDevice.SOURCE_GAMEPAD) == true
+                }) {
+                return
+            }
+            connected = false
+            keys = 0
+            hat = 0
+            sticks.fill(0f)
+            triggers.fill(-1f)
+            squeezed.fill(false)
+            pad(-1, 0f, 0f, 0f, 0f, -1f, -1f)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = controller.key(event) || super.dispatchKeyEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        controller.motion(event) || super.dispatchGenericMotionEvent(event)
+
     // the buttons belong to a world; menus are tapped directly
     private val watch = object : Runnable {
         override fun run() {
             val now = state()
             guiScale = now shr 8 and 0xff
+            controller.check()
             if (now and 1 != 0) note.visibility = View.GONE
             val drawn = now and 1 != 0
             val world = now and 2 != 0
@@ -484,6 +563,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        // Android's names for a pad's buttons, against GLFW's numbers
+        private val BUTTONS = mapOf(
+            KeyEvent.KEYCODE_BUTTON_A to 0, KeyEvent.KEYCODE_BUTTON_B to 1,
+            KeyEvent.KEYCODE_BUTTON_X to 2, KeyEvent.KEYCODE_BUTTON_Y to 3,
+            KeyEvent.KEYCODE_BUTTON_L1 to 4, KeyEvent.KEYCODE_BUTTON_R1 to 5,
+            KeyEvent.KEYCODE_BUTTON_SELECT to 6, KeyEvent.KEYCODE_BUTTON_START to 7,
+            KeyEvent.KEYCODE_BUTTON_MODE to 8, KeyEvent.KEYCODE_BUTTON_THUMBL to 9,
+            KeyEvent.KEYCODE_BUTTON_THUMBR to 10, KeyEvent.KEYCODE_DPAD_UP to 11,
+            KeyEvent.KEYCODE_DPAD_RIGHT to 12, KeyEvent.KEYCODE_DPAD_DOWN to 13,
+            KeyEvent.KEYCODE_DPAD_LEFT to 14,
+        )
         // GLFW's numbers for the walking keys
         private const val W = 87
         private const val A = 65
